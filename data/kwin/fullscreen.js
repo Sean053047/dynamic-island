@@ -73,3 +73,68 @@ function watchStacking(w) {
 
 workspace.windowAdded.connect(watchStacking);
 workspace.windowList().forEach(watchStacking);
+
+// --- Windows under the island ---
+// The island's spot: a strip at the top of each screen, centred. A normal window that overlaps it
+// (and is on the current desktop and not minimised) means the island should fold away.
+const ZONE_WIDTH = 440;
+const ZONE_HEIGHT = 44;
+
+let lastCovered = null;
+const tracked = new Set();
+
+function inZone(w, o) {
+    if (!w.normalWindow || w.minimized || w.resourceClass === "dynamic-island")
+        return false;
+    if (!w.onAllDesktops && w.desktops && w.desktops.length && w.desktops.indexOf(workspace.currentDesktop) < 0)
+        return false;
+    // Windows of another Activity aren't on screen either; an empty list means every Activity.
+    if (w.activities && w.activities.length && w.activities.indexOf(workspace.currentActivity) < 0)
+        return false;
+    const g = w.frameGeometry;
+    const r = o.geometry;
+    const zx = r.x + (r.width - ZONE_WIDTH) / 2;
+    return g.x < zx + ZONE_WIDTH && g.x + g.width > zx && g.y < r.y + ZONE_HEIGHT && g.y + g.height > r.y;
+}
+
+function reportCovered() {
+    const names = [];
+    for (const o of workspace.screens) {
+        if (workspace.windowList().some(w => inZone(w, o)))
+            names.push(o.name);
+    }
+    const joined = names.join(",");
+    if (joined === lastCovered)
+        return;
+    lastCovered = joined;
+    callDBus(SERVICE, PATH, IFACE, "reportCovered", joined);
+}
+
+function track(w) {
+    if (tracked.has(w))
+        return;
+    tracked.add(w);
+    w.frameGeometryChanged.connect(reportCovered);
+    w.minimizedChanged.connect(reportCovered);
+    if (w.desktopsChanged)
+        w.desktopsChanged.connect(reportCovered);
+    if (w.activitiesChanged)
+        w.activitiesChanged.connect(reportCovered);
+}
+
+function onAdded(w) {
+    track(w);
+    reportCovered();
+}
+
+function onRemoved(w) {
+    tracked.delete(w);
+    reportCovered();
+}
+
+workspace.windowList().forEach(track);
+workspace.windowAdded.connect(onAdded);
+workspace.windowRemoved.connect(onRemoved);
+workspace.currentDesktopChanged.connect(reportCovered);
+workspace.currentActivityChanged.connect(reportCovered);
+reportCovered();

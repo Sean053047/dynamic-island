@@ -44,6 +44,13 @@ void InputRegion::setBlur(QWindow *window, const QRectF &rect, qreal radius, boo
 {
     if (!window)
         return;
-    const QRegion region = roundedRegion(rect, radius);
-    KWindowEffects::enableBlurBehind(window, on && !region.isEmpty(), region);
+    QRegion region = roundedRegion(rect, radius);
+    if (!on)
+        region = QRegion();
+    // An empty region stands for "no blur" here (KWin would take it as the whole window).
+    const auto last = m_blur.constFind(window);
+    if (last != m_blur.cend() ? *last == region : region.isEmpty())
+        return;
+    m_blur.insert(window, region);
+    KWindowEffects::enableBlurBehind(window, !region.isEmpty(), region);
 }

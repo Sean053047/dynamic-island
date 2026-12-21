@@ -684,26 +684,6 @@ TestCase {
         compare(L.parseTtml(""), [])
     }
 
-    function test_parse_qrc() {
-        const raw = '<Lyric_1 LyricContent="[ti:X]\n[0,2740]Song(0,100) (100,100)-(200,100) (300,100)Artist(400,100)\n'
-            + '[2740,500]Lyrics(2740,66) (2806,66)by(2872,66)：(2938,66)Someone(3004,66)\n'
-            + '[5000,2000]Hello (5000,500)there(5600,700)"/>'
-        const lines = L.parseQrc(raw)
-        compare(lines.length, 1)
-        compare(lines[0].ms, 5000)
-        compare(lines[0].text, "Hello there")
-        compare(lines[0].words[1].ms, 5600)
-        // Lines timed only by line still come through.
-        compare(L.parseQrc("[00:01.00]Plain")[0].text, "Plain")
-    }
-
-    function test_parse_qrc_keeps_brackets_and_later_colons() {
-        const lines = L.parseQrc("[5000,2000]Hello (5000,500)(yeah)(5600,700)\n[8000,500]she said：(8000,200)go(8200,300)")
-        compare(lines.length, 2)
-        compare(lines[0].text, "Hello (yeah)")
-        compare(lines[1].text, "she said：go")
-    }
-
     function test_pick_lrc_red() {
         const hits = [
             { isrc: "USAT21705440", title: "Finesse (Remix) [feat. Cardi B]", artist: "Bruno Mars", duration: 217.3 },
@@ -801,6 +781,8 @@ TestCase {
         compare(L.holidayCountry("auto", "en_US.UTF-8", ""), "usa")
         compare(L.holidayCountry("auto", "en_US.UTF-8", "ZZ"), "usa")
         compare(L.holidayCountry("usa", "en_US", "ID"), "usa")
+        compare(L.holidayCountry("auto", "zh_TW.UTF-8"), "taiwan")
+        compare(L.holidayCountry("auto", "en_US.UTF-8", "TW"), "taiwan")
         compare(L.holidayLabel("indian"), "India")
         compare(L.holidayUrl("indian"), "https://calendar.google.com/calendar/ical/en.indian%23holiday%40group.v.calendar.google.com/public/basic.ics")
         compare(L.holidayUrl(""), "")
@@ -1058,5 +1040,18 @@ TestCase {
         compare(L.batteryLine(100, true, 0, -1), "100% · plugged in")
         compare(L.batteryLine(60, false, -1, -1), "60%")
         compare(L.gb(11.2e9), "11.2"); compare(L.gb(473e9), "473"); compare(L.gb(54.0e9), "54"); compare(L.gb(15.62e9), "15.6")
+    }
+
+    function test_lyric_script_and_pick() {
+        const trad = [{ ms: 0, text: "我們都愛這個夢" }]
+        const simp = [{ ms: 0, text: "我们都爱这个梦" }]
+        const en = [{ ms: 0, text: "Hello" }]
+        compare(L.lyricScript(trad), "trad")
+        compare(L.lyricScript(simp), "simp")
+        compare(L.lyricScript(en), "")
+        compare(L.pickLyricLines([simp, trad], true), trad)
+        compare(L.pickLyricLines([simp, trad], false), simp)
+        compare(L.pickLyricLines([null, en], true), en)
+        compare(L.pickLyricLines([null, null], true).length, 0)
     }
 }

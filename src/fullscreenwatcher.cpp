@@ -67,8 +67,19 @@ void FullScreenWatcher::reportFullScreen(const QString &output, bool fullScreen)
     update();
 }
 
+void FullScreenWatcher::reportCovered(const QString &outputs)
+{
+    m_covered = outputs.split(QLatin1Char(','), Qt::SkipEmptyParts);
+    update();
+}
+
 void FullScreenWatcher::update()
 {
+    const bool under = m_screen.isEmpty() ? !m_covered.isEmpty() : m_covered.contains(m_screen);
+    if (under != m_windowUnder) {
+        m_windowUnder = under;
+        Q_EMIT windowUnderChanged();
+    }
     const bool on = m_fullScreen && (m_screen.isEmpty() || m_output == m_screen);
     if (on == m_active)
         return;

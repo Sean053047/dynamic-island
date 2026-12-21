@@ -1,6 +1,8 @@
 #pragma once
 
+#include <QHash>
 #include <QObject>
+#include <QRegion>
 #include <QRectF>
 #include <QWindow>
 #include <qqmlintegration.h>
@@ -28,4 +30,9 @@ public:
     Q_INVOKABLE void setBlur(QWindow *window, const QRectF &rect, qreal radius, bool on);
     // The blur region: rect with rounded corners, as KWin takes it.
     static QRegion roundedRegion(const QRectF &rect, qreal radius);
+
+private:
+    // What KWin was last told for each window. Every call makes KWin a new blur object, and until its
+    // region arrives KWin blurs the whole window, so an unchanged blur isn't sent again.
+    QHash<QWindow *, QRegion> m_blur;
 };

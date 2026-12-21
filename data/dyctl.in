@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+# Starts, stops and checks the Dynamic Island. The island itself is @BIN@.
+set -u
+
+BIN="@BIN@"
+LOG_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/dynamic-island"
+LOG="$LOG_DIR/dynamic-island.log"
+
+usage() {
+    cat <<EOF
+Usage: dyctl [command] [options]
+
+  on, start     Start the island in the background (does nothing if it's running)
+  off, stop     Stop the island
+  restart       Stop it, then start it again
+  status        Say whether it's running, and its process id
+  run [args]    Run it in this terminal, e.g. "dyctl run --trace"
+  log           Follow its log ($LOG)
+  help          Show this
+
+With no command, the same as "on".
+EOF
+}
+
+# Every running island of this user.
+pids() {
+    pgrep -u "$(id -u)" -x dynamic-island 2>/dev/null
+}
+
+running() {
+    [ -n "$(pids)" ]
+}
+
+start() {
+    if running; then
+        echo "Dynamic Island is already running (pid $(pids | xargs))."
+        return 0
+    fi
+    if [ ! -x "$BIN" ]; then
+        echo "Can't find the island at $BIN; is it installed?" >&2
+        return 1
+    fi
+    mkdir -p "$LOG_DIR"
+    # Its own session, so it keeps running after this terminal closes.
+    setsid "$BIN" "$@" >"$LOG" 2>&1 </dev/null &
+    local pid=$!
+    sleep 1
+    if kill -0 "$pid" 2>/dev/null; then
+        echo "Dynamic Island started (pid $pid). Log: $LOG"
+    else
+        echo "Dynamic Island stopped right after starting. The end of its log:" >&2
+        tail -n 20 "$LOG" >&2
+        return 1
+    fi
+}
+
+stop() {
+    local list
+    list=$(pids)
+    if [ -z "$list" ]; then
+        echo "Dynamic Island isn't running."
+        return 0
+    fi
+    # SIGTERM lets it quit cleanly, which also unloads its KWin script.
+    kill $list 2>/dev/null
+    local i
+    for i in $(seq 1 50); do
+        running || break
+        sleep 0.1
+    done
+    if running; then
+        kill -KILL $(pids) 2>/dev/null
+        echo "Dynamic Island didn't quit in 5 seconds and was killed."
+    else
+        echo "Dynamic Island stopped."
+    fi
+}
+
+status() {
+    local list
+    list=$(pids)
+    if [ -n "$list" ]; then
+        local p
+        for p in $list; do
+            echo "Dynamic Island is running (pid $p, $(readlink "/proc/$p/exe"))."
+        done
+    else
+        echo "Dynamic Island isn't running."
+        return 3
+    fi
+}
+
+cmd="${1:-on}"
+[ $# -gt 0 ] && shift
+case "$cmd" in
+    on | start) start "$@" ;;
+    off | stop) stop ;;
+    restart) stop && start "$@" ;;
+    status) status ;;
+    run) exec "$BIN" "$@" ;;
+    log) exec tail -n 50 -F "$LOG" ;;
+    help | -h | --help) usage ;;
+    *)
+        echo "Unknown command: $cmd" >&2
+        usage >&2
+        exit 2
+        ;;
+esac

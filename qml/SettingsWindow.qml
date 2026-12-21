@@ -458,6 +458,13 @@ QQC.ApplicationWindow {
                         checked: win.prefs.behaviour.pillLyrics
                         onToggled: win.prefs.behaviour.pillLyrics = checked
                     }
+                    QQC.CheckBox {
+                        objectName: "preferTraditionalSwitch"
+                        text: "Prefer traditional Chinese lyrics when a source has them"
+                        enabled: win.prefs.behaviour.lyrics
+                        checked: win.prefs.behaviour.preferTraditional
+                        onToggled: win.prefs.behaviour.preferTraditional = checked
+                    }
                     Repeater {
                         model: L.lyricSources
                         delegate: QQC.CheckBox {
@@ -470,6 +477,13 @@ QQC.ApplicationWindow {
                             checked: !win.lyricSourcesOff.includes(modelData.key)
                             onToggled: win.prefs.behaviour.lyricSourcesOff = win.toggled(win.lyricSourcesOff, modelData.key, !checked)
                         }
+                    }
+                    QQC.CheckBox {
+                        objectName: "dodgeWindowsSwitch"
+                        Kirigami.FormData.label: "Hide:"
+                        text: "Fold away while a window is under the island (like a dock that dodges windows)"
+                        checked: win.prefs.behaviour.dodgeWindows
+                        onToggled: win.prefs.behaviour.dodgeWindows = checked
                     }
                     QQC.ButtonGroup { id: openGroup }
                     QQC.RadioButton {

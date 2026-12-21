@@ -106,7 +106,7 @@ TestCase {
         compare(lrclibRequests().length, 1)
         verify(lrclibRequests()[0].indexOf("track_name=Three") > 0)
         // The word-timed sources are asked for the last song only, too.
-        compare(requests.filter(u => u.indexOf("getLyrics") >= 0).length, 2)
+        compare(requests.filter(u => u.indexOf("getLyrics") >= 0).length, 1)
         verify(requests.every(u => u.indexOf("One") < 0 && u.indexOf("Two") < 0))
     }
 
@@ -136,7 +136,7 @@ TestCase {
     function test_sources_turned_off_are_not_asked() {
         answers = { "/getLyrics": [null, { ttml: ttml }], "/api/get": [null, { syncedLyrics: "[00:06.94]Spent 24 hours" }] }
         const l = make()
-        l.off = ["betterlyrics", "qq", "lrcred"]
+        l.off = ["betterlyrics", "lrcred"]
         l.wanted = true
         tryCompare(l, "state", "synced")
         verify(!l.lines[0].words)
@@ -146,12 +146,12 @@ TestCase {
     function test_all_sources_off_finds_nothing() {
         answers = { "/api/get": [null, { syncedLyrics: "[00:06.94]Spent 24 hours" }] }
         const l = make()
-        l.off = ["betterlyrics", "qq", "lrcred", "lrclib"]
+        l.off = ["betterlyrics", "lrcred", "lrclib"]
         l.wanted = true
         tryCompare(l, "state", "none")
         compare(requests.length, 0)
         // Turning one back on asks again.
-        l.off = ["betterlyrics", "qq", "lrcred"]
+        l.off = ["betterlyrics", "lrcred"]
         tryCompare(l, "state", "synced")
     }
 
@@ -198,15 +198,14 @@ TestCase {
         pending = []
         const l = createTemporaryObject(heldComp, tc)
         l.wanted = true
-        tryVerify(() => pending.length === 3)
+        tryVerify(() => pending.length === 2)
         l.wanted = false
         l.wanted = true
         compare(l.state, "loading")
         wait(50)
-        compare(pending.length, 3)
+        compare(pending.length, 2)
         pending[0].done(null, { ttml: ttml })
         pending[1].done(null, null)
-        pending[2].done(null, null)
         tryCompare(l, "state", "synced")
         compare(l.lines[0].words.length, 3)
     }
@@ -215,14 +214,14 @@ TestCase {
         pending = []
         const l = createTemporaryObject(heldComp, tc)
         l.wanted = true
-        tryVerify(() => pending.length === 3)
+        tryVerify(() => pending.length === 2)
         l.title = "Other"
-        tryVerify(() => pending.length === 6)
+        tryVerify(() => pending.length === 4)
         l.title = "Girls Like You"
-        tryVerify(() => pending.length === 9)
+        tryVerify(() => pending.length === 6)
         // The first request is out of date: one early miss must not settle anything.
         pending[0].done(null, null)
-        compare(pending.length, 9)
+        compare(pending.length, 6)
         compare(l.state, "loading")
     }
 

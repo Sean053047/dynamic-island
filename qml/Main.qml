@@ -28,8 +28,14 @@ Window {
         traceStep("first frame drawn")
     }
 
+    // The island's own rectangle, or while it's folded away from a window, the strip at the top edge
+    // that brings it back (and, once back, everything from the edge down to its bottom).
+    readonly property rect inputArea: !island.edgeReveal ? island.inputRect
+        : island.tucked ? Qt.rect(edgeStrip.x, 0, edgeStrip.width, edgeStrip.height)
+        : Qt.rect(island.x, 0, island.width, island.y + island.height)
+    onInputAreaChanged: updateInputRegion()
     function updateInputRegion() {
-        InputRegion.set(root, island.inputRect)
+        InputRegion.set(root, inputArea)
         updateBlur()
     }
     function updateBlur() {
@@ -135,6 +141,7 @@ Window {
         function onSwitched() { island.open = false }
     }
     PanelShortcut {
+        onPeekActivated: island.peekFromKeyboard()
         onActivated: island.toggleFromKeyboard()
         onClipboardActivated: island.openTabFromKeyboard("clipboard")
     }
@@ -498,6 +505,7 @@ Window {
     LyricsSource {
         id: lyricsSource
         enabled: prefs.behaviour.lyrics
+        preferTraditional: prefs.behaviour.preferTraditional
         // The pill asks too, while it shows the current line in place of the title.
         wantedPill: island.wantsLyrics
         off: L.toList(prefs.behaviour.lyricSourcesOff)
@@ -543,8 +551,22 @@ Window {
         onTriggered: if (source.player) MprisSeeks.askPosition(source.player.identity || "", source.player.track || "")
     }
 
+    // The top-edge strip that brings back an island folded away from a window.
+    Item {
+        id: edgeStrip
+        visible: island.edgeReveal
+        anchors.horizontalCenter: island.horizontalCenter
+        y: 0
+        width: Math.max(island.sliverWidth, island.width)
+        height: island.tucked ? 4 : island.y + 4
+        HoverHandler {
+            id: edgeHover
+            onHoveredChanged: if (hovered) island.revealForAMoment()
+        }
+    }
     Island {
         id: island
+        edgeHovered: edgeHover.hovered
         anchors.horizontalCenter: parent.horizontalCenter
         // The pill floats a little below the screen edge.
         y: 6 * island.pillAmount
@@ -670,6 +692,7 @@ Window {
         }
         onInputRectChanged: root.updateInputRegion()
         coveredByFullScreen: fullScreen.active
+        coveredByWindow: prefs.behaviour.dodgeWindows && fullScreen.windowUnder
         onWantsFrontChanged: InputRegion.setLayer(root, wantsFront)
     }
 

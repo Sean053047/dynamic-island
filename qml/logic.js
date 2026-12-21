@@ -237,7 +237,8 @@ var HOLIDAY_COUNTRIES = [
     { key: "australian", label: "Australia", region: "AU" }, { key: "new_zealand", label: "New Zealand", region: "NZ" },
     { key: "irish", label: "Ireland", region: "IE" }, { key: "german", label: "Germany", region: "DE" },
     { key: "french", label: "France", region: "FR" }, { key: "japanese", label: "Japan", region: "JP" },
-    { key: "china", label: "China", region: "CN" }, { key: "singapore", label: "Singapore", region: "SG" },
+    { key: "china", label: "China", region: "CN" }, { key: "taiwan", label: "Taiwan", region: "TW" },
+    { key: "singapore", label: "Singapore", region: "SG" },
     { key: "malaysia", label: "Malaysia", region: "MY" }, { key: "indonesian", label: "Indonesia", region: "ID" },
     { key: "philippines", label: "Philippines", region: "PH" }, { key: "ae", label: "United Arab Emirates", region: "AE" },
     { key: "pk", label: "Pakistan", region: "PK" }, { key: "bd", label: "Bangladesh", region: "BD" },
@@ -577,7 +578,7 @@ function clipRows(items, query, kind) {
 // The pill's size while it shows an alert.
 // The first-run tour, one card per step.
 var TOUR = [
-    { icon: "input-keyboard", title: "Open the panel", body: "Click the island, or press Meta+N from anywhere. Esc or Meta+N closes it." },
+    { icon: "input-keyboard", title: "Open the panel", body: "Click the island, or press Meta+Shift+N from anywhere (Meta+N just shows it for a moment). Esc or Meta+Shift+N closes it." },
     { icon: "input-touchpad", title: "Gestures on the pill", body: "Swipe sideways to switch turns; scroll for volume. Middle-click plays or pauses." },
     { icon: "configure", title: "Quick menu and settings", body: "Right-click for timers, do not disturb or hiding. The gear in the panel opens Settings." }
 ]
@@ -748,16 +749,46 @@ function parseLrc(text) {
     return out.sort((x, y) => x.ms - y.ms)
 }
 
-// --- Word-timed lyrics (BetterLyrics, lrc.red, QQ Music), the same sources Spotifry asks ---
+// --- Word-timed lyrics (BetterLyrics, lrc.red), the same sources Spotifry asks ---
 // Their lines are { ms, text, words: [{ ms, end, text }] }; each word keeps the space after it.
 
-// Every lyrics source, best first, as listed in Settings; the first three are asked together.
+// Every lyrics source, best first, as listed in Settings; the first two are asked together.
 var lyricSources = [
     { key: "betterlyrics", label: "BetterLyrics", note: "word by word" },
     { key: "lrcred", label: "lrc.red", note: "word by word" },
-    { key: "qq", label: "QQ Music", note: "word by word, a big catalogue" },
     { key: "lrclib", label: "LRCLIB", note: "line by line, the last choice" }
 ]
+
+// Which Chinese script a set of lyric lines is in: "trad", "simp", or "" when it isn't Chinese or
+// can't be told. Counts characters that differ between the two scripts (ones both share don't count).
+var TRAD_ONLY = "們這個來說為會國學對時後從長開關門風車東愛電話聽媽點還讓麼嗎歲聲樣寫貓無習願夢眾淚遠離錯給將現難過間見當應總讀萬與帶雖親戀憶幾覺藍慮點長體憐歡傷輕園們兒鳥魚馬鐘網續靈詩謝讚誰論請記許設該話語認識試課誤謊談調變護讓誰處當開頭願隨雲飛臉亂淒終細經結絕紅總練緊線織藝蘭蟲裝補襲見視親觀計訊訴評詞護貝負貴買賣贏趕車軟輪輩轉輕迎運達連遲選遺邊醫鐵銀錢鎖鏡閃閉閒關隊際陽陰隱難雙雜電須頁頂預頻題顏願顧風飄餘館體髮鬥鳳麗"
+var SIMP_ONLY = "们这个来说为会国学对时后从长开关门风车东爱电话听妈点还让么吗岁声样写猫无习愿梦众泪远离错给将现难过间见当应总读万与带虽亲恋忆几觉蓝虑点长体怜欢伤轻园们儿鸟鱼马钟网续灵诗谢赞谁论请记许设该话语认识试课误谎谈调变护让谁处当开头愿随云飞脸乱凄终细经结绝红总练紧线织艺兰虫装补袭见视亲观计讯诉评词护贝负贵买卖赢赶车软轮辈转轻迎运达连迟选遗边医铁银钱锁镜闪闭闲关队际阳阴隐难双杂电须页顶预频题颜愿顾风飘余馆体发斗凤丽"
+function lyricScript(lines) {
+    let trad = 0, simp = 0
+    for (const l of (lines || [])) {
+        for (const ch of String(l.text || "")) {
+            if (TRAD_ONLY.indexOf(ch) >= 0 && SIMP_ONLY.indexOf(ch) < 0)
+                ++trad
+            else if (SIMP_ONLY.indexOf(ch) >= 0 && TRAD_ONLY.indexOf(ch) < 0)
+                ++simp
+        }
+    }
+    if (trad === simp)
+        return ""
+    return trad > simp ? "trad" : "simp"
+}
+
+// The best of several lyric answers (arrays of lines, null for none), in source order: with
+// preferTraditional, one in traditional Chinese first; then word-timed; then the first with lines.
+function pickLyricLines(got, preferTraditional) {
+    const have = got.filter(l => l && l.length)
+    if (preferTraditional) {
+        const trad = have.filter(l => lyricScript(l) === "trad")
+        if (trad.length)
+            return trad.find(l => l.some(x => x.words)) || trad[0]
+    }
+    return have.find(l => l.some(x => x.words)) || have[0] || []
+}
 
 function wordLyricsQuery(artist, title, lengthUs) {
     return "?s=" + encodeURIComponent(searchTitle(title)) + "&a=" + encodeURIComponent(artist || "")
@@ -765,9 +796,6 @@ function wordLyricsQuery(artist, title, lengthUs) {
 }
 function betterLyricsUrl(artist, title, lengthUs) {
     return "https://lyrics-api.boidu.dev/getLyrics" + wordLyricsQuery(artist, title, lengthUs)
-}
-function qqLyricsUrl(artist, title, lengthUs) {
-    return "https://lyrics-api.boidu.dev/qq/getLyrics" + wordLyricsQuery(artist, title, lengthUs)
 }
 function lrcRedSearchUrl(artist, title) {
     return "https://lrc.red/search.json?q=" + encodeURIComponent(searchTitle(title) + " " + (artist || ""))
@@ -849,32 +877,6 @@ function parseTtml(ttml) {
             out.push(words.length ? { ms: at, text: text, words: words } : { ms: at, text: text })
     }
     return out.sort((x, y) => x.ms - y.ms)
-}
-
-// QQ Music's karaoke format inside an XML wrapper: "[lineMs,lengthMs]word(ms,length) word(...)".
-// Credit lines ("Lyrics by：…") and the title line are dropped. Plain "[mm:ss.xx]" lines are
-// used as they are, timed by line.
-function parseQrc(raw) {
-    const m = /LyricContent="([^"]*)"/.exec(String(raw || ""))
-    const body = m ? unescapeXml(m[1]) : String(raw || "")
-    const out = []
-    for (const src of body.split(/\r?\n/)) {
-        const lm = /^\[(\d+),(\d+)\](.*)$/.exec(src.trim())
-        if (!lm)
-            continue
-        const words = []
-        const re = /([\s\S]*?)\((\d+),(\d+)\)/g
-        let w
-        while ((w = re.exec(lm[3])) !== null)
-            if (w[1])
-                words.push({ ms: Number(w[2]), end: Number(w[2]) + Number(w[3]), text: w[1] })
-        const text = words.map(x => x.text).join("").trim()
-        // Credits ("Lyrics by：…") come before the first sung line.
-        if (!text || (!out.length && text.indexOf("：") >= 0) || (lm[1] === "0" && text.indexOf(" - ") >= 0))
-            continue
-        out.push({ ms: Math.min(Number(lm[1]), words[0].ms), text: text, words: words })
-    }
-    return out.length ? out.sort((x, y) => x.ms - y.ms) : parseLrc(body)
 }
 
 // --- Lyrics motion, the numbers from Spotifry's lyrics page (LyricsMotion.kt) ---

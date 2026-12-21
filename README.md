@@ -40,6 +40,17 @@ To install it and add it to the app menu:
 cmake --install build
 ```
 
+This puts the island in `~/.local/bin/dynamic-island`, and next to it `dyctl`, a small script that starts and stops it:
+
+```sh
+dyctl on        # start it in the background (also: start; the default)
+dyctl off       # stop it (also: stop)
+dyctl restart   # after installing a new build
+dyctl status
+dyctl run       # run it in this terminal, e.g. with --trace
+dyctl log       # follow its log (~/.local/state/dynamic-island/dynamic-island.log)
+```
+
 To start it at login, turn on Settings → General → Start at login.
 
 Run the tests with:
@@ -52,8 +63,9 @@ cd build && ctest
 
 | Do this | What happens |
 |---|---|
-| Click the pill, or press Meta+N | Opens the panel |
-| Press Meta+N again, or Esc | Closes the panel |
+| Click the pill, or press Meta+Shift+N | Opens the panel |
+| Press Meta+Shift+N again, or Esc | Closes the panel |
+| Press Meta+N | Shows the pill for a few seconds, even if it is folded away; press it again to fold it away now |
 | Point at the pill | Shows the song title and a seek bar you can drag |
 | Scroll on the pill | Changes the volume, or the minutes left while the timer shows |
 | Middle-click the pill | Plays or pauses |
@@ -61,7 +73,7 @@ cd build && ctest
 | Right-click the pill | Quick menu: pause notifications for an hour, start a 5, 10 or 25 minute timer, hide the island for an hour, open Settings |
 | Press Meta+Shift+V | Opens clipboard history with the search box ready |
 
-When you open the panel with Meta+N, the keyboard works too: 1 to 9 or Tab switch tabs, Space plays or pauses, and ← and → seek 5 seconds.
+When you open the panel with Meta+Shift+N, the keyboard works too: 1 to 9 or Tab switch tabs, Space plays or pauses, and ← and → seek 5 seconds.
 
 You can change both shortcuts in System Settings → Shortcuts → Dynamic Island. To use Meta+V for clipboard history, first take Meta+V off Plasma's own clipboard popup there.
 
@@ -142,7 +154,7 @@ Weather comes from [Open-Meteo](https://open-meteo.com). Your location is found 
 
 ### Lyrics and missing covers
 
-- Lyrics come from [BetterLyrics](https://lyrics-api.boidu.dev), [lrc.red](https://lrc.red) and QQ Music (through BetterLyrics), which time each word. If none of them has the song, [LRCLIB](https://lrclib.net) is asked. They're only asked while lyrics are on screen, and they get the artist, title, album and length. Turn lyrics, any one source, or the pill's lyric line off in Settings → Behaviour.
+- Lyrics come from [BetterLyrics](https://lyrics-api.boidu.dev) and [lrc.red](https://lrc.red), which time each word. If none of them has the song, [LRCLIB](https://lrclib.net) is asked. They're only asked while lyrics are on screen, and they get the artist, title, album and length. Turn lyrics, any one source, or the pill's lyric line off in Settings → Behaviour.
 - Browsers often leave out the cover of a song you skip to. When one is missing, the island looks the song up on the iTunes Search API, sending only the artist and title. Turn this off in Settings → Behaviour.
 
 ## Where things are stored

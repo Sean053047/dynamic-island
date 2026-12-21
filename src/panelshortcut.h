@@ -6,8 +6,9 @@
 class QAction;
 
 // The global shortcuts, registered with Plasma so they can be changed in System Settings →
-// Shortcuts: open or close the panel (Meta+N), and open clipboard history (Meta+Shift+V; Meta+V
-// is Plasma's own clipboard popup unless the user moves it).
+// Shortcuts: show the island for a moment (Meta+N), open or close the panel (Meta+Shift+N), and
+// open clipboard history (Meta+Shift+V; Meta+V is Plasma's own clipboard popup unless the user
+// moves it).
 class PanelShortcut : public QObject
 {
     Q_OBJECT
@@ -17,10 +18,12 @@ public:
     explicit PanelShortcut(QObject *parent = nullptr);
 
 Q_SIGNALS:
+    void peekActivated();
     void activated();
     void clipboardActivated();
 
 private:
+    QAction *m_peek;
     QAction *m_action;
     QAction *m_clipboard;
 };

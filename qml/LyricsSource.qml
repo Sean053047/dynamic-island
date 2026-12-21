@@ -2,7 +2,7 @@ import QtQuick
 import "logic.js" as L
 
 // Lyrics for the current song, only while something shows them. Word-timed ones from
-// BetterLyrics, lrc.red and QQ Music (through BetterLyrics) are asked together; LRCLIB, timed by
+// BetterLyrics and lrc.red are asked together; LRCLIB, timed by
 // line, only when none of them has the song. Sends the artist, title, album and length; nothing else.
 QtObject {
     id: lyrics
@@ -14,6 +14,8 @@ QtObject {
     property bool wantedPill: false
     // Keys of the sources turned off (L.lyricSources).
     property var off: []
+    // Prefer an answer in traditional Chinese when a source has one.
+    property bool preferTraditional: true
     property string artist: ""
     property string title: ""
     property string album: ""
@@ -54,7 +56,7 @@ QtObject {
     // Song key -> { state, lines, plain }; remembered for this session.
     property var cache: new Map()
     // The sources in use are part of the key, so turning one off or on asks again.
-    readonly property string key: artist + "\n" + title + "\n" + Math.round(lengthUs / 1e6) + "\n" + off.join(",")
+    readonly property string key: artist + "\n" + title + "\n" + Math.round(lengthUs / 1e6) + "\n" + off.join(",") + "\n" + preferTraditional
 
     // Content first, then state, so whatever reacts to the state sees the matching lines.
     function show(r) {
@@ -118,12 +120,12 @@ QtObject {
     // Called when wordWait runs out, for the request still waiting.
     property var giveUp: null
 
-    // BetterLyrics, lrc.red and QQ Music at once; done(lines, failed) with the best answer, or [] for
+    // BetterLyrics and lrc.red at once; done(lines, failed) with the best answer, or [] for
     // none. failed: a source errored or didn't answer in time.
     // A word-timed answer beats a line-timed one, then the order above decides.
     function askWordSources(a, t, len, done) {
-        const got = [null, null, null]
-        let left = 3
+        const got = [null, null]
+        let left = 2
         let over = false
         let failed = false
         let settle = null
@@ -136,7 +138,7 @@ QtObject {
                 wordWait.stop()
                 giveUp = null
             }
-            done(got.find(l => l && l.some(x => x.words)) || got.find(l => l && l.length) || [], failed || left > 0)
+            done(L.pickLyricLines(got, preferTraditional), failed || left > 0)
         }
         const answer = (i, lines, err) => {
             failed = failed || !!err
@@ -151,10 +153,6 @@ QtObject {
             answer(0, null)
         else
             fetch(L.betterLyricsUrl(a, t, len), (err, r) => answer(0, !err && r ? L.parseTtml(r.ttml) : null, err))
-        if (skip.includes("qq"))
-            answer(2, null)
-        else
-            fetch(L.qqLyricsUrl(a, t, len), (err, r) => answer(2, !err && r ? L.parseQrc(r.lyrics) : null, err))
         if (skip.includes("lrcred"))
             answer(1, null)
         else
@@ -194,12 +192,19 @@ QtObject {
                     partial = { key: k, result: r }
                 show(r)
             }
-            if (lines.length)
+            // Simplified Chinese from the word sources: LRCLIB may have the song in traditional.
+            const tryTraditional = preferTraditional && lines.length && L.lyricScript(lines) === "simp"
+            if (lines.length && !(tryTraditional && !off.includes("lrclib")))
                 finish({ state: "synced", lines: lines })
             else if (off.includes("lrclib"))
                 finish({ state: "none" })
-            else
+            else if (!lines.length)
                 lrclib(stale, a, t, al, len, finish)
+            else
+                lrclib(stale, a, t, al, len, r => {
+                    const trad = r.state === "synced" && L.lyricScript(r.lines) === "trad"
+                    finish(trad ? r : { state: "synced", lines: lines })
+                })
         })
     }
 

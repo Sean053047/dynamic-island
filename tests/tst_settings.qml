@@ -74,10 +74,10 @@ TestCase {
         prefs.behaviour.lyricSourcesOff = []
         win.page = 1
         waitForRendering(win.contentItem)
-        const box = findChild(win.contentItem, "lyricSource_qq")
+        const box = findChild(win.contentItem, "lyricSource_lrcred")
         verify(box.checked)
         mouseClick(box)
-        compare(L.toList(prefs.behaviour.lyricSourcesOff), ["qq"])
+        compare(L.toList(prefs.behaviour.lyricSourcesOff), ["lrcred"])
         prefs.behaviour.lyrics = false
         verify(!box.enabled)
         prefs.behaviour.lyrics = true

@@ -238,6 +238,35 @@ Item {
         if (panelLoader.item)
             panelLoader.item.focusTab()
     }
+    // Meta+N, or the pointer at the top edge: the pill (the status bar, not the bigger peek with its
+    // controls) shows for a few seconds when it's folded away behind a window or a full-screen app.
+    // Meta+N again while it shows folds it away at once.
+    // While shown this way it stays the status bar: it often comes up under a resting pointer, and
+    // growing into the peek there would flicker as the pointer lands on and off its edge.
+    property bool peekedByKeyboard: false
+    function peekFromKeyboard() {
+        if (open)
+            return
+        if (peekedByKeyboard) {
+            peekTimer.stop()
+            peekedByKeyboard = false
+            return
+        }
+        revealForAMoment()
+    }
+    // The pointer at the top edge: shows it, never folds it away.
+    function revealForAMoment() {
+        if (open)
+            return
+        peekedByKeyboard = true
+        peekTimer.restart()
+    }
+    Timer {
+        id: peekTimer
+        interval: 4000
+        // Stays while the pointer is on it.
+        onTriggered: if (island.hovered || island.edgeHovered) restart(); else island.peekedByKeyboard = false
+    }
     function toggleFromKeyboard() {
         if (open) {
             open = false
@@ -248,6 +277,8 @@ Item {
     }
     onHoveredChanged: if (open && hovered) touched = true
     onOpenChanged: {
+        if (open)
+            peekedByKeyboard = false
         if (!open) {
             openedByKeyboard = false
             touched = false
@@ -291,7 +322,7 @@ Item {
     readonly property bool cyclePaused: swipePause.running
     property int wheelAccum: 0
     property bool swipeUsed: false
-    readonly property string mode: L.islandState(activities.length > 0, hovered, open, alert !== null, menuOpen, tourActive)
+    readonly property string mode: L.islandState(activities.length > 0, hovered && !foldsAway && !peekedByKeyboard, open, alert !== null, menuOpen, tourActive)
     readonly property bool playing: player !== null && player.playbackStatus === L.Status.Playing
 
     readonly property var sizes: ({
@@ -313,7 +344,18 @@ Item {
     // Behind a full-screen app the pill folds into a sliver at the top edge; an alert grows out of it.
     property bool coveredByFullScreen: false
     property real sliverWidth: 120
-    readonly property bool tucked: (coveredByFullScreen || hiddenByUser) && (mode === "idle" || mode === "compact" || mode === "peek")
+    // A window under the island's spot: it folds away like a dock that dodges windows.
+    property bool coveredByWindow: false
+    // Something keeps the island folded away unless it's shown for a moment. Hovering then never grows
+    // it into the peek: the pointer is often still on it as it folds, and for the whole fold it would
+    // show the peek's bigger cover and buttons, a flash.
+    readonly property bool foldsAway: coveredByFullScreen || hiddenByUser || coveredByWindow
+    readonly property bool tucked: foldsAway && !peekedByKeyboard && !open && (mode === "idle" || mode === "compact" || mode === "peek")
+    // Folded away from a window (not a full-screen app, whose top edge stays its own): a thin strip
+    // at the screen's top edge brings the pill back when the pointer reaches it, like a dock.
+    readonly property bool edgeReveal: coveredByWindow && !coveredByFullScreen && (mode === "idle" || mode === "compact" || mode === "peek")
+    // The pointer is on that strip (set by the window, which owns it).
+    property bool edgeHovered: false
     readonly property var size: mode === "alert" ? L.alertSize(alert.kind, barHeight, cornerRadius, alert)
                               : tucked ? { w: sliverWidth, h: 0, r: 6 }
                               : sizes[mode]
@@ -325,18 +367,33 @@ Item {
     width: size.w
     height: size.h
     // Tucked behind a full-screen app the pill is a zero-height sliver; its contents mustn't spill out.
-    clip: tucked
+    // Coming back out of it too, until the pill is full height: unclipped, the cover and title
+    // showed at full size, with no pill behind them, for the whole unfold.
+    clip: tucked || (foldsAway && !open && height < size.h - 0.5)
 
     // Folding away uses no spring, so it never dips below the top edge. A pill growing or
     // shrinking for a lyric line settles quietly instead.
+    // Whether it's folding is read from where each animation is heading, not from `tucked`: closing
+    // the panel straight into the fold changes the size before `tucked` reaches these bindings, and
+    // the spring then took the height below zero, a flash.
     Behavior on width {
+        id: widthMotion
         NumberAnimation {
-            duration: island.showsLyricLine ? 240 : (island.tucked ? 260 : 350)
-            easing.type: island.showsLyricLine ? Easing.OutCubic : (island.tucked ? Easing.InCubic : Easing.OutBack)
+            readonly property bool fold: widthMotion.targetValue === island.sliverWidth
+            duration: island.showsLyricLine ? 240 : (fold ? 260 : 350)
+            easing.type: island.showsLyricLine ? Easing.OutCubic : (fold ? Easing.InCubic : Easing.OutBack)
             easing.overshoot: 1.2
         }
     }
-    Behavior on height { NumberAnimation { duration: island.tucked ? 260 : 350; easing.type: island.tucked ? Easing.InCubic : Easing.OutBack; easing.overshoot: 1.2 } }
+    Behavior on height {
+        id: heightMotion
+        NumberAnimation {
+            readonly property bool fold: heightMotion.targetValue === 0
+            duration: fold ? 260 : 350
+            easing.type: fold ? Easing.InCubic : Easing.OutBack
+            easing.overshoot: 1.2
+        }
+    }
 
     // The position timer only runs while playing, so fetch once on open.
     onModeChanged: {
