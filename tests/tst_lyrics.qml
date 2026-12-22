@@ -5,6 +5,8 @@ import "../qml"
 TestCase {
     id: tc
     name: "Lyrics"
+    visible: true
+    when: windowShown
 
     property var requests: []
     // url substring -> [err, data]
@@ -30,6 +32,92 @@ TestCase {
                 done(null, null)
             }
         }
+    }
+
+    Component {
+        id: viewComp
+        LyricsView {
+            width: 400
+            height: 200
+            state: "synced"
+            playing: true
+            lines: Array.from({ length: 12 }, (x, i) => ({ ms: i * 10000, text: "Line " + i }))
+        }
+    }
+
+    // Hidden, it makes no lines and doesn't move.
+    function test_hidden_view_stands_still() {
+        const v = createTemporaryObject(viewComp, tc, { visible: false })
+        v.positionMs = 45000
+        wait(100)
+        verify(v.current < 4)
+        verify(!findChild(v, "lyricLine0"))
+        // Shown: at the sung line straight away.
+        v.visible = true
+        compare(v.current, 4)
+        verify(findChild(v, "lyricLine4"))
+        const list = findChild(v, "lyricsList")
+        tryVerify(() => list.contentY > 0)
+        v.visible = false
+        const y = list.contentY
+        v.positionMs = 85000
+        wait(100)
+        compare(v.current, 4)
+        compare(list.contentY, y)
+    }
+
+    function middleOf(v, n) {
+        const line = findChild(v, "lyricLine" + n)
+        return line.mapToItem(v, 0, line.height / 2).y
+    }
+
+    function test_sung_line_is_white_and_in_the_middle() {
+        const v = createTemporaryObject(viewComp, tc)
+        v.positionMs = 45000
+        const sung = findChild(v, "lyricText4"), next = findChild(v, "lyricText5")
+        tryCompare(sung, "color", "#ffffff")
+        verify(next.color.a < 0.5)
+        tryVerify(() => Math.abs(middleOf(v, 4) - v.height / 2) < 2)
+        // The song goes on: the next line takes over by itself, when it's due.
+        v.positionMs = 49700
+        compare(v.current, 4)
+        tryCompare(v, "current", 5, 1000)
+        tryCompare(next, "color", "#ffffff")
+        tryVerify(() => Math.abs(middleOf(v, 5) - v.height / 2) < 2)
+        // A report a little behind doesn't step back; a real jump does.
+        v.positionMs = 49600
+        compare(v.current, 5)
+        v.positionMs = 5000
+        compare(v.current, 0)
+        tryVerify(() => Math.abs(middleOf(v, 0) - v.height / 2) < 2)
+    }
+
+    function test_click_on_a_line_seeks() {
+        const v = createTemporaryObject(viewComp, tc)
+        const asked = []
+        v.seekRequested.connect(ms => asked.push(ms))
+        v.positionMs = 45000
+        // Before they have their places, all lines are at the top.
+        tryVerify(() => middleOf(v, 5) > middleOf(v, 4) + 10)
+        tryVerify(() => Math.abs(middleOf(v, 4) - v.height / 2) < 2)
+        mouseClick(findChild(v, "lyricLine5"))
+        compare(asked, [50000])
+    }
+
+    function test_reading_by_hand_holds_the_page() {
+        const v = createTemporaryObject(viewComp, tc)
+        v.positionMs = 45000
+        tryVerify(() => Math.abs(middleOf(v, 4) - v.height / 2) < 2)
+        const list = findChild(v, "lyricsList")
+        // The keyboard cursor on a line, as the panel tells it.
+        findChild(v, "lyricLine6").keyInside = true
+        const y = list.contentY
+        v.positionMs = 55000
+        compare(v.current, 5)
+        wait(600)
+        compare(list.contentY, y)
+        // After a while it goes on with the song.
+        tryVerify(() => Math.abs(middleOf(v, 5) - v.height / 2) < 2, 6000)
     }
 
     // Only the LRCLIB requests, which come after the word-timed sources.

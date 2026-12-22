@@ -6,16 +6,12 @@ import "logic.js" as L
 QtObject {
     id: sound
 
-    // Only listen to the mic while the mixer is on screen.
-    property bool monitorMic: false
     property var outputs: []
     property var inputs: []
     property var apps: []
     // Apps recording from a microphone right now.
     property var recorders: []
-    readonly property var defaultInput: inputs.find(d => d.default) || null
     readonly property var defaultOutput: outputs.find(d => d.default) || null
-    readonly property real micLevel: monitorMic && monitor.available ? monitor.volume : -1
     // The speakers' level for the pill's bars, measured only while they're shown.
     property bool monitorOutput: false
     // A monitor stream that dies keeps its last value for ever, so the bars would sit still
@@ -111,9 +107,6 @@ QtObject {
         onObjectRemoved: Qt.callLater(sound.rebuild)
     }
 
-    property VolumeMonitor monitor: VolumeMonitor {
-        target: sound.monitorMic ? sound.defaultInput : null
-    }
     // Set by updateOutputTarget(), so it can be made again when it goes quiet.
     property VolumeMonitor outputMonitor: VolumeMonitor { id: outputMonitor }
 

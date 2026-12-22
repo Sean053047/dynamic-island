@@ -12,7 +12,7 @@ Item {
     // The position to show, counted on between the player's own updates.
     readonly property real livePosition: clock.value
     readonly property LivePosition songClock: clock
-    LivePosition { id: clock; player: island.player; active: island.mode === "peek" || island.mode === "open" || island.wantsLyrics }
+    LivePosition { id: clock; player: island.player; active: island.mode === "peek" || island.mode === "open" || (island.wantsLyrics && !island.unseen) }
     // Players to pick from in the Music tab (PlayerSource.choices), and the pick.
     property var playerChoices: []
     signal playerPicked(var p)
@@ -42,12 +42,18 @@ Item {
     palette.brightText: theme.brightText
     // What the window's blur should cover: the island's shape while it's visible.
     readonly property real blurRadius: notch.r
+    // Folded away completely: nothing on the pill can be seen, so nothing on it moves. An animation
+    // running there still has every frame drawn, and costs as much as a visible one.
+    readonly property bool unseen: tucked && height < 0.5
     // The speakers' level (0..1) for the bars, or -1; wantsLevel says when it's needed.
     property real audioLevel: -1
-    readonly property bool wantsLevel: playing && mode === "compact" && activity === "music"
+    readonly property bool wantsLevel: playing && !unseen && mode === "compact" && activity === "music"
     // The current lyric line takes the title's place on the pill. wantsLyrics says when lyrics
     // are worth asking for; LyricsSource does the asking (and only then).
     property bool pillLyrics: true
+    // The lyrics box on the Music tab, and its button there.
+    property bool musicLyrics: true
+    signal musicLyricsPicked(bool on)
     readonly property bool wantsLyrics: pillLyrics && playing && mode === "compact" && activity === "music"
     readonly property bool showsLyricLine: wantsLyrics && lyrics !== null && lyrics.state === "synced"
     readonly property string pillLyric: showsLyricLine ? L.lyricTextAt(lyrics.lines, clock.value / 1000) : ""
@@ -94,9 +100,8 @@ Item {
     readonly property bool showHistoryChip: mode === "idle" && idleMode === "glances" && newNotifications > 0
     readonly property real historyChipWidth: showHistoryChip ? historyChip.width + 8 : 0
     signal notificationsLeft()
-    property string extraTool: "clipboard"
     // The clipboard and notes tabs need typing; the rest of the time the island never takes the keyboard.
-    readonly property bool wantsKeyboard: open && panelLoader.item !== null && (panelLoader.item.wantsKeyboard || openedByKeyboard)
+    readonly property bool wantsKeyboard: open && panelLoader.item !== null && (panelLoader.item.wantsKeyboard || openedByKeyboard || openedByClick)
     property bool systemControls: true
     property bool open: false
     readonly property bool hovered: hover.hovered
@@ -118,6 +123,14 @@ Item {
     readonly property real pillAmount: notch.p
     property bool openOnHover: false
     property var quickHidden: []
+    // The user's order of the tabs, quick buttons and Home cards (Prefs.layout).
+    property var tabOrder: []
+    // The tabs switched off in Settings.
+    property var hiddenTabs: []
+    property var buttonOrder: []
+    property var homeOrder: []
+    // Dragged into another order: what is "tabs", "buttons" or "home".
+    signal arranged(string what, var order)
     // Running jobs as JobsModel.summary gives them: { shown, count, percent }.
     property var jobs: ({ shown: [], count: 0, percent: 0 })
     // At most 4 rows when pointed at; past that, 3 rows and a "+N more" row.
@@ -137,16 +150,21 @@ Item {
     // Repo packages waiting for an update; -1 while unknown. updatePackages lists them.
     property int updates: -1
     property var updatePackages: []
-    // Connected Bluetooth devices (BluetoothWatcher.devices).
-    property var btDevices: []
+    // Every wireless device connected (L.deviceList), the one on the quick button, and whether a
+    // Logi Bolt receiver may not be read yet.
+    property var devices: []
+    property string mainDevice: ""
+    property bool receiverBlocked: false
+    signal mainDevicePicked(string id)
+    signal deviceSettingPicked(string id, string key, int value)
+    // The Devices tab is showing: worth asking for fresh numbers.
+    readonly property bool devicesWatched: panelLoader.item !== null && panelLoader.item.tab === "devices"
     signal upgradeRequested()
     // A file URL, or "builtin:<name>" for one of IdleArt's animations.
     property string idleAnimation: "builtin:aurora"
     property bool animateOnHoverOnly: true
     // Nobody is using the computer, so nobody is watching the animation.
     property bool userIdle: false
-    // { day(offset), next(nowMs) } for the Home tab's prayer times, or null while they're off.
-    property var prayers: null
     property int glanceTick: 0
     readonly property var glance: {
         // Read only so refreshGlance() re-evaluates this binding.
@@ -155,7 +173,7 @@ Item {
         return L.idleGlance({
             now: now(), hour12: hour12, show: glances, event: next.length ? next[0] : null,
             battery: battery, charging: charging,
-            temperature: weather ? weather.temperature : NaN, updates: updates, devices: btDevices,
+            temperature: weather ? weather.temperature : NaN, updates: updates, devices: devices,
             todo: todos && todos.nextOpen && todos.nextOpen.id ? todos.nextOpen : null
         })
     }
@@ -223,6 +241,11 @@ Item {
     // Opened with Meta+N: the pointer is usually elsewhere, so hover-out only closes it once
     // the pointer has been on the panel (touched).
     property bool openedByKeyboard: false
+    // Opened with a click on the pill: the keyboard works at once too (← → switch tabs). Not when
+    // it opens on hover, which mustn't take the keyboard from the app being typed in.
+    property bool openedByClick: false
+    readonly property bool keyboardExclusive: openedByKeyboard || openedByClick
+                                              || (panelLoader.item !== null && panelLoader.item.grabsKeyboard === true)
     property bool touched: false
     // Opens straight to a tab from a shortcut (clipboard history), or closes when it's showing.
     function openTabFromKeyboard(tab) {
@@ -261,9 +284,11 @@ Item {
         peekedByKeyboard = true
         peekTimer.restart()
     }
+    // How long it shows (Settings → Behaviour → Show for a moment).
+    property int peekMs: 4000
     Timer {
         id: peekTimer
-        interval: 4000
+        interval: island.peekMs
         // Stays while the pointer is on it.
         onTriggered: if (island.hovered || island.edgeHovered) restart(); else island.peekedByKeyboard = false
     }
@@ -281,9 +306,11 @@ Item {
             peekedByKeyboard = false
         if (!open) {
             openedByKeyboard = false
+            openedByClick = false
             touched = false
         }
         if (open) {
+            startTab = firstTab()
             alert = null
             menuOpen = false
         } else {
@@ -307,9 +334,15 @@ Item {
     signal colorPickRequested()
     signal copyRequested(string text)
     property string requestedTab: ""
+    // What the panel opens on otherwise: Home, or the first tab there is. Settled when it opens, so
+    // moving tabs around doesn't switch it.
+    property string startTab: "home"
+    function firstTab() {
+        const shown = L.shownTabs(tabOrder, hiddenTabs, history !== null && history.settings.save)
+        return shown.includes("home") ? "home" : shown[0]
+    }
     function addToShelf(urls) {
         shelf = shelf.concat(urls.filter(u => !shelf.includes(u)))
-        extraTool = "shelf"
         requestedTab = "shelf"
         open = true
         if (panelLoader.item)
@@ -325,6 +358,8 @@ Item {
     readonly property string mode: L.islandState(activities.length > 0, hovered && !foldsAway && !peekedByKeyboard, open, alert !== null, menuOpen, tourActive)
     readonly property bool playing: player !== null && player.playbackStatus === L.Status.Playing
 
+    // The open panel's, on every tab; only rearranging Home takes some more, for its bar.
+    readonly property int openHeight: 420
     readonly property var sizes: ({
         idle: { w: (idleMode !== "glances" ? idleWidth
                     : glance.kind === "event" ? Math.max(idleWidth, glance.link ? 290 : 230)
@@ -339,7 +374,7 @@ Item {
         // 14 + 18: panelLoader's top and bottom margins.
         tour: { w: 420, h: 116, r: 26 },
         menu: { w: 290, h: 16 + menuRows.length * 36, r: 22 },
-        open: { w: 860, h: panelLoader.item && panelLoader.item.fitHeight > 0 ? panelLoader.item.fitHeight + 14 + 18 : 420, r: 30 }
+        open: { w: 860, h: panelLoader.item && panelLoader.item.fitHeight > 0 ? panelLoader.item.fitHeight + 14 + 18 : openHeight, r: 30 }
     })
     // Behind a full-screen app the pill folds into a sliver at the top edge; an alert grows out of it.
     property bool coveredByFullScreen: false
@@ -552,10 +587,6 @@ Item {
                 island.alert = null
                 return
             }
-            if (island.mode === "alert" && island.alert.kind === "prayer") {
-                island.alert = null
-                return
-            }
             if (island.mode === "alert" && (island.alert.kind === "event" || island.alert.kind === "quake") && island.alert.link) {
                 island.linkRequested(island.alert.link)
                 island.alert = null
@@ -572,6 +603,7 @@ Item {
                 island.alert = null
                 return
             }
+            island.openedByClick = true
             island.open = true
         }
         onWheel: wheel => {
@@ -985,7 +1017,8 @@ Item {
             id: musicBars
             objectName: "bars"
             visible: island.mode === "compact"
-            running: island.playing
+            // Only while it shows: its loop would redraw the open panel at full speed.
+            running: island.playing && island.mode === "compact" && !island.unseen
             level: island.audioLevel
             color: island.coverTinted ? island.coverTint : palette.brightText
             anchors.right: parent.right
@@ -1070,6 +1103,7 @@ Item {
             SequentialAnimation {
                 id: marqueeScroll
                 loops: Animation.Infinite
+                paused: running && island.unseen
                 PauseAnimation { duration: 1500 }
                 NumberAnimation {
                     target: compactTitle
@@ -1477,6 +1511,8 @@ Item {
         id: panelLoader
         active: island.open
         onLoaded: {
+            // The keys (← →, Tab, 1-9, Esc) go to the panel: left alone, focus stayed on the island itself.
+            item.forceActiveFocus()
             island.panelReady()
             island.flyCoverIn()
         }
@@ -1485,7 +1521,12 @@ Item {
         anchors.margins: 18
         anchors.topMargin: 14
         sourceComponent: HomePanel {
-            tab: island.requestedTab || "home"
+            tab: island.requestedTab || island.startTab
+            fullWidth: island.sizes.open.w - panelLoader.anchors.leftMargin - panelLoader.anchors.rightMargin
+            fullHeight: island.openHeight - panelLoader.anchors.topMargin - panelLoader.anchors.bottomMargin
+            edgeSide: panelLoader.anchors.leftMargin
+            edgeBottom: panelLoader.anchors.bottomMargin
+            edgeRadius: notch.r
             songClock: island.songClock
             onCloseRequested: island.open = false
             showJoin: island.glances.meetings !== false
@@ -1506,12 +1547,18 @@ Item {
             notes: island.notes
             todos: island.todos
             updatePackages: island.updatePackages
-            btDevices: island.btDevices
+            devices: island.devices
+            mainDevice: island.mainDevice
+            receiverBlocked: island.receiverBlocked
+            onMainDevicePicked: id => island.mainDevicePicked(id)
+            onDeviceSettingPicked: (id, key, value) => island.deviceSettingPicked(id, key, value)
             onUpgradeRequested: {
                 island.open = false
                 island.upgradeRequested()
             }
             lyrics: island.lyrics
+            showLyrics: island.musicLyrics
+            onLyricsPicked: on => island.musicLyricsPicked(on)
             holidays: island.holidays
             observances: island.observances
             history: island.history
@@ -1521,8 +1568,6 @@ Item {
                 island.open = false
                 island.notificationClicked(entry, origin)
             }
-            extraTool: island.extraTool
-            onExtraToolChanged: island.extraTool = extraTool
             player: island.player
             playerChoices: island.playerChoices
             onPlayerPicked: p => island.playerPicked(p)
@@ -1532,10 +1577,14 @@ Item {
             timer: island.timer
             weather: island.weather
             calendar: island.calendar
-            prayers: island.prayers
             now: island.now
             showQuickButtons: island.systemControls
             quickHidden: island.quickHidden
+            tabOrder: island.tabOrder
+            hiddenTabs: island.hiddenTabs
+            buttonOrder: island.buttonOrder
+            homeOrder: island.homeOrder
+            onArranged: (what, order) => island.arranged(what, order)
             showTime: island.panelTime
             showDate: island.panelDate
             hour12: island.hour12

@@ -9,8 +9,6 @@ Item {
     property var outputs: []
     property var inputs: []
     property var apps: []
-    // 0 to 1 live microphone level, or -1 when unknown.
-    property real micLevel: -1
     readonly property real full: 65536
     // Changes go through these so tests can watch them; PulseAudio objects take plain assignment.
     property var setDefault: d => d.default = true
@@ -84,21 +82,6 @@ Item {
             sliderName: "inputVolume"
             muteName: "inputMute"
             icon: "audio-input-microphone"
-        }
-        // Moves with your voice, so you can check the mic before a call.
-        Rectangle {
-            visible: mixer.micLevel >= 0
-            x: 40
-            width: parent.width - 88
-            height: 3
-            radius: 1.5
-            color: palette.alternateBase
-            Rectangle {
-                width: parent.width * Math.min(1, Math.max(0, mixer.micLevel))
-                height: parent.height
-                radius: parent.radius
-                color: "#4ade80"
-            }
         }
     }
 

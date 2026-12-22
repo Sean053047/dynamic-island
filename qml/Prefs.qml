@@ -10,15 +10,16 @@ QtObject {
     readonly property var defaults: ({
         style: { look: "notch", accent: "#0a84ff", coverTint: true, liveBars: true, theme: "dark", translucent: false, color: "", opacity: -1 },
         shape: { height: 32, idleWidth: 180, compactWidth: 260, radius: 12, ears: 8 },
-        behaviour: { cycleSeconds: 6, swipeHoldSeconds: 15, pausedMinutes: 5, openOnHover: false, coverLookup: true, lyrics: true, pillLyrics: true, preferTraditional: true, dodgeWindows: false, lyricSourcesOff: [], pauseOnUnplug: true },
-        weather: { city: "", latitude: 0, longitude: 0, fahrenheit: false, country: "" },
-        prayer: { enabled: false, method: "auto", adzan: false, adjust: [0, 0, 0, 0, 0] },
+        behaviour: { cycleSeconds: 6, swipeHoldSeconds: 15, pausedMinutes: 5, openOnHover: false, coverLookup: true, lyrics: true, musicLyrics: true, pillLyrics: true, preferTraditional: true, dodgeWindows: false, peekSeconds: 4, lyricSourcesOff: [], pauseOnUnplug: true },
+        weather: { city: "", latitude: 0, longitude: 0, fahrenheit: false, country: "", deviceLocation: true },
         quickButtons: { hidden: [] },
+        devices: { read: true, lowLevels: ["10", "5"], main: "", mice: "" },
+        layout: { tabs: [], hiddenTabs: [], buttons: [], home: [] },
         panel: { time: true, date: true, hour12: false },
-        show: { levels: true, notifications: true, privacy: true, devices: true, meetings: true, power: true, jobs: true, internet: true, disk: true, events: true, quakes: true, vpn: true, memory: true, heat: true },
+        show: { levels: true, notifications: true, privacy: true, devices: true, meetings: true, power: true, jobs: true, internet: true, disk: true, events: true, quakes: true, vpn: true, memory: true, heat: true, deviceLow: true },
         idle: { mode: "glances", events: true, battery: true, time: true, weather: true, updates: false, todo: true, animateOnHoverOnly: true },
         history: { save: true, days: 7, system: true, apps: true, others: true, off: [] },
-        fullScreen: { levels: true, jobs: true, privacy: true, devices: true, power: true, allNotifications: false, urgent: [], prayer: true }
+        fullScreen: { levels: true, jobs: true, privacy: true, devices: true, power: true, allNotifications: false, urgent: [] }
     })
 
     // look: "notch" (joined to the top edge) or "pill" (floating below it).
@@ -60,10 +61,14 @@ QtObject {
         property bool openOnHover: prefs.defaults.behaviour.openOnHover
         property bool coverLookup: prefs.defaults.behaviour.coverLookup
         property bool lyrics: prefs.defaults.behaviour.lyrics
+        // The lyrics box beside the player on the Music tab; its lyrics button changes this too.
+        property bool musicLyrics: prefs.defaults.behaviour.musicLyrics
         // The pill shows the line being sung instead of the title.
         property bool pillLyrics: prefs.defaults.behaviour.pillLyrics
         // The island folds away while a window is under it, like a dock that dodges windows.
         property bool dodgeWindows: prefs.defaults.behaviour.dodgeWindows
+        // How long Meta+N or the pointer at the top edge shows a folded-away pill.
+        property int peekSeconds: prefs.defaults.behaviour.peekSeconds
         // Lyrics in traditional Chinese when a source has them.
         property bool preferTraditional: prefs.defaults.behaviour.preferTraditional
         // Lyrics sources turned off in Settings, by name (L.lyricSources).
@@ -95,31 +100,42 @@ QtObject {
         property real latitude: prefs.defaults.weather.latitude
         property real longitude: prefs.defaults.weather.longitude
         property bool fahrenheit: prefs.defaults.weather.fahrenheit
-        // ISO country code of the city picked in Settings, "" when found by IP.
+        // ISO country code of the city picked in Settings, "" when found automatically.
         property string country: prefs.defaults.weather.country
-    }
-
-    // Off by default. method is "auto" (picked from the country) or a key of L.PRAYER_METHODS;
-    // adjust holds minutes per prayer. lastPlace is JSON { lat, lon, country } of the last known
-    // location, kept for starts without internet, so reset leaves it alone.
-    property Settings prayer: Settings {
-        location: prefs.location
-        category: "prayer"
-        property bool enabled: prefs.defaults.prayer.enabled
-        property string method: prefs.defaults.prayer.method
-        property bool adzan: prefs.defaults.prayer.adzan
-        property var adjust: prefs.defaults.prayer.adjust
-        property string lastPlace: ""
-        // file: URL of the user's own call to prayer, "" for the built-in one; kept on reset.
-        property string adzanFile: ""
-        // Subuh's own call (it adds "as-salatu khayrun minan naum"); "" uses adzanFile.
-        property string adzanSubuhFile: ""
+        // The country last found, for the holidays at a start without internet. Kept on reset.
+        property string lastCountry: ""
+        // Ask the system's location service first; the IP address is the fallback.
+        property bool deviceLocation: prefs.defaults.weather.deviceLocation
     }
 
     property Settings quickButtons: Settings {
         location: prefs.location
         category: "quickButtons"
         property var hidden: []
+    }
+
+    // read: ask AirPods and a Logi Bolt receiver for their batteries. lowLevels: the percentages to
+    // warn at. main: the id of the device on the quick button; empty for the first one.
+    property Settings devices: Settings {
+        location: prefs.location
+        category: "devices"
+        property bool read: prefs.defaults.devices.read
+        property var lowLevels: prefs.defaults.devices.lowLevels
+        property string main: prefs.defaults.devices.main
+        // L.saveMouse: what was set on each mouse.
+        property string mice: prefs.defaults.devices.mice
+    }
+
+    // The user's order of the panel's tabs, quick buttons and Home cards ("|" between its columns),
+    // as keys; empty for the default (L.TAB_KEYS, L.BUTTON_KEYS, L.HOME_KEYS).
+    property Settings layout: Settings {
+        location: prefs.location
+        category: "layout"
+        property var tabs: []
+        // The tabs switched off, in any order.
+        property var hiddenTabs: []
+        property var buttons: []
+        property var home: []
     }
 
     // The animation file is kept on reset, like calendar links: it's the user's own pick.
@@ -154,6 +170,7 @@ QtObject {
         property bool vpn: prefs.defaults.show.vpn
         property bool memory: prefs.defaults.show.memory
         property bool heat: prefs.defaults.show.heat
+        property bool deviceLow: prefs.defaults.show.deviceLow
     }
 
     // Notification history. off holds the keys of apps switched off. known is JSON text of the apps
@@ -182,7 +199,6 @@ QtObject {
         property bool power: prefs.defaults.fullScreen.power
         property bool allNotifications: prefs.defaults.fullScreen.allNotifications
         property var urgent: prefs.defaults.fullScreen.urgent
-        property bool prayer: prefs.defaults.fullScreen.prayer
     }
 
     // The user's own data, so reset leaves it alone. Links are JSON: [{ name, url }].
@@ -196,7 +212,6 @@ QtObject {
     property Settings panel: Settings {
         location: prefs.location
         category: "panel"
-        property string extraTool: "clipboard"
         // The clock and date at the top of the open panel.
         property bool time: prefs.defaults.panel.time
         property bool date: prefs.defaults.panel.date

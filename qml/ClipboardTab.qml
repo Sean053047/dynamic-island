@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls as QQC
 import org.kde.kirigami as Kirigami
 import "logic.js" as L
 
@@ -64,7 +63,7 @@ Item {
                 clip: true
                 text: tab.query
                 onTextEdited: tab.query = text
-                Keys.onEscapePressed: { tab.query = ""; focus = false }
+                Keys.onEscapePressed: { tab.query = ""; tab.forceActiveFocus() }
                 Text {
                     visible: !search.text
                     text: "Search what you copied"
@@ -97,7 +96,6 @@ Item {
             spacing: 2
             model: tab.rows
             boundsBehavior: Flickable.StopAtBounds
-            QQC.ScrollBar.vertical: QQC.ScrollBar { policy: QQC.ScrollBar.AsNeeded }
 
             delegate: Item {
                 id: row

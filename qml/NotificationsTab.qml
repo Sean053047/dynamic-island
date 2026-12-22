@@ -175,6 +175,8 @@ Item {
                     required property var modelData
                     readonly property bool isNew: L.isNewItem(modelData, tab.lastSeen)
                     objectName: "notifRow"
+                    // The keyboard cursor is on the row or its button.
+                    property bool keyInside: false
                     width: cardColumn.width
                     height: 46
                     radius: 10
@@ -231,7 +233,7 @@ Item {
                     Rectangle {
                         id: removeButton
                         objectName: "notifRemove"
-                        visible: hover.hovered
+                        visible: hover.hovered || row.keyInside
                         anchors.right: parent.right
                         anchors.rightMargin: 6
                         anchors.bottom: parent.bottom

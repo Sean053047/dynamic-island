@@ -740,22 +740,470 @@ Item {
             compare(panel.tab, "home")
             keyClick(Qt.Key_2)
             compare(panel.tab, "music")
-            keyClick(Qt.Key_Tab)
-            compare(panel.tab, "timer")
-            keyClick(Qt.Key_Backtab, Qt.ShiftModifier)
-            compare(panel.tab, "music")
-            // Past the last tab number nothing happens.
             keyClick(Qt.Key_9)
-            compare(panel.tab, "music")
+            compare(panel.tab, panel.tabKeys[8])
             keyClick(Qt.Key_1)
+            compare(panel.tab, "home")
+        }
+
+        function openByKeys(island) {
+            island.toggleFromKeyboard()
+            tryCompare(island, "mode", "open")
+            tryCompare(island, "height", island.size.h)
+            const panel = findChild(island, "homePanel")
+            verify(panel.activeFocus)
+            return panel
+        }
+
+        function test_arrows_stop_at_the_ends_and_tab_crosses() {
+            const { island } = make({})
+            const panel = openByKeys(island)
+            keyClick(Qt.Key_Right)
+            compare(panel.tab, "music")
+            keyClick(Qt.Key_Left)
+            keyClick(Qt.Key_Left)
+            compare(panel.tab, "home")
+            for (let i = 0; i < panel.tabKeys.length + 3; ++i)
+                keyClick(Qt.Key_Right)
+            compare(panel.tab, "color")
+            compare(panel.barTabKey(panel.cursorItem), "color")
+            // Tab: the buttons one by one, then the open tab again. Quick buttons are off here.
+            const name = () => panel.cursorItem.objectName || panel.cursorItem.parent.objectName
+            keyClick(Qt.Key_Tab)
+            compare(name(), "powerButton")
+            keyClick(Qt.Key_Left)
+            compare(name(), "powerButton")
+            keyClick(Qt.Key_Tab)
+            compare(name(), "settingsButton")
+            keyClick(Qt.Key_Tab)
+            compare(name(), "tab-color")
             keyClick(Qt.Key_Backtab, Qt.ShiftModifier)
-            compare(panel.tab, panel.tabKeys[panel.tabKeys.length - 1])
+            compare(name(), "settingsButton")
+            compare(panel.tab, "color")
+            // From inside a tab too.
+            keyClick(Qt.Key_1)
+            keyClick(Qt.Key_Down)
+            verify(!panel.barItems().includes(panel.cursorItem))
+            keyClick(Qt.Key_Tab)
+            compare(name(), "powerButton")
+        }
+
+        function test_tabs_keep_their_width() {
+            const { island } = make({})
+            const panel = openByKeys(island)
+            tryCompare(panel, "width", 860 - 36)
+            const strip = findChild(panel, "tabStrip"), power = findChild(panel, "powerButton")
+            const w = strip.width, x = power.x
+            // In the middle of the whole panel.
+            fuzzyCompare(power.mapToItem(island, power.width / 2, 0).x, island.width / 2, 0.51)
+            verify(x >= w + 8)
+            fuzzyCompare(w, panel.width * 0.46, 1)
+            for (const key of panel.tabKeys) {
+                panel.tab = key
+                wait(330)
+                compare(strip.width, w)
+                compare(power.x, x)
+            }
+        }
+
+        // Saves what's dragged like Main does with the settings.
+        function saveOrders(island) {
+            const names = { tabs: "tabOrder", buttons: "buttonOrder", home: "homeOrder" }
+            island.arranged.connect((what, order) => island[names[what]] = order)
+        }
+
+        function drag(item, dx, dy) {
+            const x = item.width / 2, y = item.height / 2
+            mousePress(item, x, y)
+            // In the stage's coordinates: the item moves along.
+            const from = item.mapToItem(stage, x, y)
+            for (let i = 1; i <= 10; ++i)
+                mouseMove(stage, from.x + dx * i / 10, from.y + dy * i / 10)
+            mouseRelease(stage, from.x + dx, from.y + dy)
+        }
+
+        function test_drag_tabs() {
+            const { island } = make({})
+            saveOrders(island)
+            const panel = openByKeys(island)
+            tryCompare(panel, "width", 860 - 36)
+            const timer = findChild(panel, "tab-timer")
+            // Not rearranging yet: a drag does nothing.
+            drag(timer, -50, 0)
+            compare(panel.tabKeys.slice(0, 3), ["home", "music", "timer"])
+            // Holding a tab down starts it.
+            mousePress(timer)
+            tryCompare(panel, "arranging", true, 2000)
+            mouseRelease(timer)
+            compare(panel.tab, "home")
+            verify(findChild(panel, "arrangeBar").visible)
+            drag(timer, -50, 0)
+            compare(panel.tabKeys.slice(0, 3), ["home", "timer", "music"])
+            compare(panel.tab, "home")
+            verify(timer.x < findChild(panel, "tab-music").x)
+            // The row is in place again, without a gap or an overlap.
+            wait(250)
+            const keys = panel.tabKeys
+            for (let i = 1; i < 4; ++i) {
+                const a = findChild(panel, "tab-" + keys[i - 1]), b = findChild(panel, "tab-" + keys[i])
+                fuzzyCompare(b.x, a.x + a.width + 2, 0.01)
+            }
+            // A click still opens a tab, and the keys follow the new order.
+            mouseClick(findChild(panel, "tab-music"))
+            compare(panel.tab, "music")
+            keyClick(Qt.Key_2)
+            compare(panel.tab, "timer")
+            mouseClick(findChild(panel, "arrangeReset").children[0])
+            compare(panel.tabKeys.slice(0, 3), ["home", "music", "timer"])
+            // Esc ends rearranging first, not the panel.
+            keyClick(Qt.Key_Escape)
+            verify(!panel.arranging)
+            verify(island.open)
+        }
+
+        function test_hidden_tabs() {
+            const { island } = make({})
+            saveOrders(island)
+            island.hiddenTabs = ["home", "timer", "shelf"]
+            let panel = openByKeys(island)
+            // Home is off: the first one there is.
+            compare(panel.tab, "music")
+            compare(findChild(panel, "tab-timer"), null)
+            compare(panel.tabKeys.slice(0, 3), ["music", "mixer", "todo"])
+            keyClick(Qt.Key_Right)
+            compare(panel.tab, "mixer")
+            keyClick(Qt.Key_Left)
+            compare(panel.tab, "music")
+            // Moving a tab leaves the hidden ones out, and the open one open.
+            keyClick(Qt.Key_Right, Qt.ControlModifier)
+            compare(panel.tabKeys.slice(0, 3), ["mixer", "music", "todo"])
+            compare(panel.tab, "music")
+            // A dropped file still shows, without a button; from there → goes to the first tab.
+            island.addToShelf(["file:///tmp/a.txt"])
+            compare(panel.tab, "shelf")
+            verify(findChild(panel, "shelfTab").item)
+            compare(findChild(panel, "tab-shelf"), null)
+            // Back on.
+            island.hiddenTabs = []
+            verify(findChild(panel, "tab-timer"))
+            verify(findChild(panel, "tab-shelf"))
+        }
+
+        function test_ctrl_arrows_move_a_tab() {
+            const { island } = make({})
+            saveOrders(island)
+            const panel = openByKeys(island)
+            keyClick(Qt.Key_Right)
+            compare(panel.tab, "music")
+            keyClick(Qt.Key_Right, Qt.ControlModifier)
+            compare(panel.tabKeys.slice(0, 3), ["home", "timer", "music"])
+            compare(panel.tab, "music")
+            keyClick(Qt.Key_Left)
+            compare(panel.tab, "timer")
+            keyClick(Qt.Key_Left, Qt.ControlModifier)
+            keyClick(Qt.Key_Left, Qt.ControlModifier)
+            compare(panel.tabKeys.slice(0, 3), ["timer", "home", "music"])
+        }
+
+        function test_drag_home_cards() {
+            const { island } = make({})
+            saveOrders(island)
+            const panel = openByKeys(island)
+            tryCompare(panel, "width", 860 - 36)
+            const home = findChild(panel, "homeTab")
+            compare(home.lanes.map(l => l.w), [300, 272, 200])
+            mouseClick(findChild(panel, "settingsButton"), 15, 15, Qt.RightButton)
+            verify(panel.arranging)
+            wait(400)
+            // The clock above the weather.
+            const handle = findChild(panel, "homeHandle-clock")
+            verify(handle)
+            drag(handle, -300, -5)
+            compare(L.homeColumns(island.homeOrder), [["music", "calendar"], ["clock", "weather", "upnext"], ["notifications"]])
+            const clock = findChild(panel, "homeClock"), weather = findChild(panel, "weatherCard")
+            compare(clock.x, weather.x)
+            compare(clock.y, 0)
+            verify(weather.y >= clock.height)
+            // Everything still fits the panel.
+            tryCompare(island, "height", island.size.h)
+            const content = findChild(panel, "tabContent")
+            verify(home.implicitHeight <= content.height)
+            mouseClick(findChild(panel, "arrangeDone").children[0])
+            verify(!panel.arranging)
+        }
+
+        function test_home_as_tall_as_the_other_tabs() {
+            const { island } = make({})
+            const panel = openByKeys(island)
+            tryCompare(island, "height", 420)
+            const home = findChild(panel, "homeTab"), content = findChild(panel, "tabContent")
+            verify(home.implicitHeight <= content.height)
+            // An order from when Home could grow: its long column is drawn smaller.
+            island.homeOrder = ["music", "calendar", "weather", "clock", "|", "upnext", "|", "notifications"]
+            wait(400)
+            compare(island.height, 420)
+            verify(home.implicitHeight <= content.height + 0.5)
+            const clock = findChild(panel, "homeClock")
+            verify(clock.scale < 1)
+            verify(clock.y + clock.height * clock.scale <= content.height + 0.5)
+        }
+
+        function test_devices_tab() {
+            const { island } = make({})
+            const panel = openByKeys(island)
+            verify(!island.devicesWatched)
+            const side = (level, live) => ({ level: level, charging: false, live: live })
+            const pods = { left: side(80, true), right: side(60, true), box: side(40, false), single: side(-1, false), leftAt: "ear", rightAt: "case" }
+            island.devices = L.deviceList([{ name: "Buds", battery: -1, icon: "audio-headset", path: "/p", pods: "x" }], pods,
+                                          [{ id: "bolt:1", name: "Mouse", kind: "mouse", battery: 50, charging: false, buttons: [{ id: 83, to: 83, choices: [80, 83, 86] }] }])
+            panel.tab = "devices"
+            verify(island.devicesWatched)
+            const tab = findChild(panel, "devicesTab").item
+            compare(findChild(tab, "podsWord").text, "Left in ear · right in case")
+            tryCompare(findChild(tab, "sceneLeft"), "outerArc", 1)
+            compare(findChild(tab, "sceneRight").innerArc, 0)
+            compare(findChild(tab, "sceneCase").shown, true)
+            compare(findChild(tab, "podLevel-box").text, "40%")
+            verify(findChild(tab, "deviceCard1"))
+            // One on its own, then the quick button's.
+            mouseClick(findChild(tab, "deviceName1"))
+            verify(!findChild(tab, "deviceCard1"))
+            // On its own it has its settings beside it.
+            let set = []
+            island.deviceSettingPicked.connect((id, key, value) => set = [id, key, value])
+            mouseClick(findChild(tab, "next-button:83"))
+            compare(set, ["bolt:1", "button:83", 86])
+            mouseClick(findChild(tab, "deviceAll"))
+            let picked = ""
+            island.mainDevicePicked.connect(id => picked = id)
+            const word = findChild(findChild(tab, "deviceCard1"), "deviceMain")
+            compare(word.text, "Show on the button")
+            mouseClick(word)
+            compare(picked, "bolt:1")
+            island.devices = []
+            verify(findChild(tab, "devicesEmpty").visible)
+        }
+
+        function test_music_glow_reaches_the_edges() {
+            const { island } = make({})
+            const panel = openByKeys(island)
+            panel.tab = "music"
+            tryCompare(island, "height", 420)
+            tryCompare(island, "width", 860)
+            const glow = findChild(panel, "musicGlow"), strip = findChild(panel, "tabStrip")
+            const at = glow.mapToItem(island, 0, 0)
+            compare(at.x, 0)
+            compare(at.y, strip.mapToItem(island, 0, strip.height).y)
+            compare(glow.width, island.width)
+            compare(at.y + glow.height, island.height)
+        }
+
+        function test_open_tab_is_in_the_middle() {
+            const { island } = make({})
+            const panel = openByKeys(island)
+            tryCompare(panel, "width", 860 - 36)
+            const strip = findChild(panel, "tabStrip")
+            const left = findChild(panel, "tabsMoreLeft"), right = findChild(panel, "tabsMoreRight")
+            verify(strip.scrollMax > 0)
+            verify(!left.visible)
+            verify(right.visible)
+            let centred = 0
+            for (const key of panel.tabKeys) {
+                panel.tab = key
+                wait(350)
+                const tab = findChild(panel, "tab-" + key)
+                const view = findChild(panel, "tabsView")
+                const mid = view.x + tab.x + tab.width / 2
+                // Whole, and clear of the triangles.
+                verify(tab.x >= -0.01 && tab.x + tab.width <= view.width + 0.01, key)
+                // In the middle, or the row is at the end that keeps it from getting there.
+                if (Math.abs(mid - strip.width / 2) < 1)
+                    ++centred
+                else
+                    verify(mid < strip.width / 2 ? !left.visible : !right.visible, key)
+            }
+            verify(centred > 0)
+            verify(left.visible)
+            verify(!right.visible)
+            // Whatever the row is doing, no tab is drawn behind a triangle, and it comes out bit by bit.
+            const view = findChild(panel, "tabsView")
+            verify(view.clip)
+            let last = left.opacity
+            panel.tab = "timer"
+            for (let i = 0; i < 20; ++i) {
+                wait(16)
+                fuzzyCompare(view.x, left.room, 0.01)
+                fuzzyCompare(view.x + view.width, strip.width - right.room, 0.01)
+                verify(left.opacity <= last + 0.01)
+                last = left.opacity
+            }
+            // A triangle looks further along without opening anything; opening a tab centres again.
+            panel.tab = "home"
+            wait(350)
+            mouseClick(right)
+            tryCompare(right, "visible", false)
+            compare(panel.tab, "home")
+            panel.tab = "music"
+            tryCompare(left, "visible", false)
+            tryCompare(strip, "nudge", 0)
+        }
+
+        function test_shift_enter_opens_the_power_list() {
+            const { island } = make({})
+            const panel = openByKeys(island)
+            keyClick(Qt.Key_Tab)
+            keyClick(Qt.Key_Return, Qt.ShiftModifier)
+            const menu = findChild(panel, "powerMenu")
+            verify(menu.visible)
+            const seen = []
+            for (let i = 0; i < 6; ++i) {
+                keyClick(Qt.Key_Down)
+                seen.push(panel.cursorItem.parent.objectName)
+            }
+            compare(seen, ["power-shutdown", "power-reboot", "power-sleep", "power-logout", "power-lock", "power-lock"])
+            keyClick(Qt.Key_Escape)
+            verify(!menu.visible)
+            verify(island.open)
+            compare(panel.cursorItem.objectName, "powerButton")
+        }
+
+        function test_notes_type_only_after_down() {
+            const { island } = make({})
+            let written = ""
+            island.notes = { notes: [], read: id => "", write: (id, text) => written = text, newId: () => "n1" }
+            const panel = openByKeys(island)
+            panel.tab = "notes"
+            const editor = findChild(panel, "noteEditor")
+            verify(editor)
+            verify(!editor.activeFocus)
+            // Still the panel's keys: a letter goes nowhere and the arrows switch tabs.
+            keyClick(Qt.Key_A)
+            compare(editor.text, "")
+            keyClick(Qt.Key_Right)
+            compare(panel.tab, "shelf")
+            keyClick(Qt.Key_Left)
+            compare(panel.tab, "notes")
+            keyClick(Qt.Key_Down)
+            const box = findChild(panel, "noteEditor")
+            verify(box.activeFocus)
+            keyClick(Qt.Key_A)
+            compare(box.text, "a")
+            keyClick(Qt.Key_Escape)
+            verify(!box.activeFocus)
+            verify(island.open)
+            keyClick(Qt.Key_B)
+            compare(box.text, "a")
+        }
+
+        function test_enter_clicks_inside_a_tab() {
+            const { island } = make({})
+            const panel = openByKeys(island)
+            keyClick(Qt.Key_2)
+            keyClick(Qt.Key_Down)
+            verify(!panel.barItems().includes(panel.cursorItem))
+            verify(findChild(panel, "keyCursor").visible)
+            const next = findChild(findChild(panel, "musicPlayer"), "next")
+            panel.setCursor(panel.keyTargets(next, [])[0])
+            keyClick(Qt.Key_Return)
+            compare(stage.calls.next, 1)
+            // Nothing to right-click there.
+            keyClick(Qt.Key_Return, Qt.ShiftModifier)
+            compare(stage.calls.next, 1)
+            for (let i = 0; i < 12; ++i)
+                keyClick(Qt.Key_Up)
+            compare(panel.barTabKey(panel.cursorItem), "music")
+        }
+
+        function test_calendar_days_by_arrows() {
+            const { island } = make(null)
+            const panel = openByKeys(island)
+            const now = new Date()
+            const cell = d => findChild(panel, "day-" + now.getFullYear() + "-" + (now.getMonth() + 1) + "-" + d)
+            panel.setCursor(cell(9))
+            keyClick(Qt.Key_Down)
+            compare(panel.cursorItem, cell(16))
+            keyClick(Qt.Key_Up)
+            compare(panel.cursorItem, cell(9))
+            keyClick(Qt.Key_Return)
+            verify(findChild(panel, "pickedDay"))
+        }
+
+        function test_text_box_by_keyboard() {
+            const { island } = make({})
+            island.todos = createTemporaryObject(todoStoreFake, stage)
+            const panel = openByKeys(island)
+            panel.tab = "todo"
+            const input = findChild(island, "todoInput")
+            keyClick(Qt.Key_Down)
+            panel.setCursor(input)
+            verify(!input.activeFocus)
+            keyClick(Qt.Key_Return)
+            verify(input.activeFocus)
+            keyClick(Qt.Key_A)
+            keyClick(Qt.Key_Left)
+            compare(panel.tab, "todo")
+            verify(input.activeFocus)
+            keyClick(Qt.Key_Up)
+            verify(!input.activeFocus)
+            verify(panel.activeFocus)
+            compare(panel.barTabKey(panel.cursorItem), "todo")
+        }
+
+        function test_enter_follows_whichever_was_used_last() {
+            const { island } = make({})
+            const panel = openByKeys(island)
+            tryCompare(panel, "width", 860 - 36)
+            const power = findChild(panel, "powerButton"), menu = findChild(panel, "powerMenu")
+            keyClick(Qt.Key_Right)
+            compare(panel.tab, "music")
+            // The mouse moves to the power button: Shift+Enter opens its list.
+            mouseMove(panel, 300, 200)
+            mouseMove(power, 5, 5)
+            mouseMove(power, 15, 15)
+            keyClick(Qt.Key_Return, Qt.ShiftModifier)
+            verify(menu.visible)
+            keyClick(Qt.Key_Down)
+            compare(panel.cursorItem.parent.objectName, "power-shutdown")
+            keyClick(Qt.Key_Escape)
+            verify(!menu.visible)
+            compare(panel.cursorItem, power)
+            // The keyboard moves on while the pointer rests there: the ring counts again.
+            keyClick(Qt.Key_Tab)
+            compare(panel.cursorItem.objectName, "settingsButton")
+            // There it starts and ends rearranging.
+            keyClick(Qt.Key_Return, Qt.ShiftModifier)
+            verify(!menu.visible)
+            verify(panel.arranging)
+            keyClick(Qt.Key_Return, Qt.ShiftModifier)
+            verify(!panel.arranging)
+            // Enter on a tab pointed at opens it.
+            const tab = findChild(panel, "tab-timer")
+            mouseMove(tab, 5, 5)
+            mouseMove(tab, 15, 15)
+            keyClick(Qt.Key_Return)
+            compare(panel.tab, "timer")
+            // The arrows start from the open tab, not from where the pointer rests.
+            mouseMove(panel, 300, 200)
+            mouseMove(power, 15, 15)
+            keyClick(Qt.Key_Left)
+            compare(panel.tab, "music")
+        }
+
+        function test_mouse_puts_the_cursor_away() {
+            const { island } = make({})
+            const panel = openByKeys(island)
+            keyClick(Qt.Key_Right)
+            verify(findChild(panel, "keyCursor").visible)
+            mouseMove(panel, 200, 200)
+            mouseMove(panel, 230, 220)
+            verify(!panel.navigating)
+            compare(panel.cursorItem, null)
         }
 
         function test_system_tab_follows_todo() {
             const { island } = make({})
             const keys = openTab(island, "todo").tabKeys
-            compare(keys[keys.indexOf("todo") + 1], "system")
+            compare(keys.slice(keys.indexOf("todo") + 1).slice(0, 2), ["devices", "system"])
         }
 
         function test_keyboard_plays_and_seeks() {
@@ -767,11 +1215,11 @@ Item {
             keyClick(Qt.Key_Space)
             compare(stage.calls.playPause, 1)
             // Fakes are copied into the panel, so read its copy.
-            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Right, Qt.ShiftModifier)
             // Skips go from the counted time, which moves on a little between key presses.
             fuzzyCompare(panel.player.position, 65000000, 100000)
-            keyClick(Qt.Key_Left)
-            keyClick(Qt.Key_Left)
+            keyClick(Qt.Key_Left, Qt.ShiftModifier)
+            keyClick(Qt.Key_Left, Qt.ShiftModifier)
             fuzzyCompare(panel.player.position, 55000000, 100000)
         }
 
@@ -871,36 +1319,89 @@ Item {
             }
         }
 
-        function test_lyrics_toggle_and_seek() {
+        function test_lyrics_beside_the_player() {
             const { island } = make({ position: 40000000, length: 200000000, canSeek: true })
             const lyrics = createTemporaryObject(lyricsFake, stage)
             island.lyrics = lyrics
             island.animateOpen = false
+            // Saved like Main does with the settings.
+            island.musicLyricsPicked.connect(on => island.musicLyrics = on)
             const panel = openTab(island, "music")
-            const toggle = findChild(island, "lyricsToggle")
-            verify(toggle.visible)
-            compare(findChild(island, "lyricsView").visible, false)
-            mouseClick(toggle)
+            const view = findChild(island, "lyricsView"), toggle = findChild(island, "lyricsToggle")
             compare(lyrics.wanted, true)
-            const view = findChild(island, "lyricsView")
             verify(view.visible)
-            // 40 s into the song: the second line is current.
-            tryCompare(view, "current", 1)
-            const third = findChild(island, "lyricLine2")
-            verify(third)
-            // Two clicks within the double-click time count as one double-click in tests, wherever they land.
-            wait(Qt.styleHints.mouseDoubleClickInterval + 50)
-            // Jump ahead so the list starts scrolling, then click a line straight away, mid-scroll.
-            view.positionMs = 95000
-            compare(view.current, 2)
-            const area = findChild(island, "lyricsClickArea")
-            const p = third.mapToItem(area, third.width / 2, third.height / 2)
-            mouseClick(area, p.x, p.y)
+            // The player beside it, not under it.
+            const cover = findChild(panel, "musicCover")
+            verify(cover.mapToItem(view, cover.width, 0).x < 0)
+            const volume = findChild(panel, "playerVolume")
+            verify(volume.mapToItem(view, volume.width, 0).x < 0)
+            verify(volume.mapToItem(panel, 0, 0).y > cover.mapToItem(panel, 0, cover.height).y)
+            // With the keyboard: down into the tab, right to the lyrics, Enter jumps there.
+            panel.setCursor(findChild(panel, "playPause").children[1])
+            keyClick(Qt.Key_Right, Qt.NoModifier)
+            for (let i = 0; i < 6 && !view.contains(view.mapFromItem(panel.cursorItem, 5, 5)); ++i)
+                keyClick(Qt.Key_Right)
+            verify(panel.cursorItem.parent.objectName.startsWith("lyricLine"), panel.cursorItem.parent.objectName)
+            for (let i = 0; i < 3 && panel.cursorItem.parent.objectName !== "lyricLine2"; ++i)
+                keyClick(Qt.Key_Down)
+            compare(panel.cursorItem.parent.objectName, "lyricLine2")
+            keyClick(Qt.Key_Return)
             // The Music tab holds its own copy of the fake.
             compare(findChild(island, "musicPlayer").player.position, 90000000)
+            // Off, by its button.
+            mouseClick(toggle)
+            compare(island.musicLyrics, false)
+            compare(lyrics.wanted, false)
+            // They close first, and stay clear of the player that grows back.
+            const music = findChild(island, "musicPlayer")
+            tryVerify(() => music.spread < 0.8)
+            verify(view.openWidth < view.width)
+            verify(cover.mapToItem(view, cover.width, 0).x < 0)
+            tryCompare(view, "visible", false)
+            compare(cover.width, 170)
+            mouseClick(toggle)
+            compare(lyrics.wanted, true)
+            tryCompare(music, "spread", 1)
+            compare(view.openWidth, view.width)
+            compare(cover.width, 116)
+            // None for this song: the player has the tab to itself again.
+            lyrics.state = "none"
+            tryCompare(view, "visible", false)
+            verify(findChild(panel, "lyricsStatus").visible)
             // Closing the panel stops asking for lyrics.
             island.open = false
             compare(lyrics.wanted, false)
+        }
+
+        function test_music_volume_is_the_apps_own() {
+            const { island } = make({ identity: "Chrome", desktopEntry: "google-chrome", volume: 1 })
+            const panel = openTab(island, "music")
+            const music = findChild(panel, "musicPlayer"), slider = findChild(panel, "playerVolume")
+            // A browser that isn't playing sound: it would only pretend to take a volume.
+            verify(!slider.enabled)
+            const stream = createTemporaryObject(streamFake, stage)
+            music.soundApps = [stream]
+            verify(slider.enabled)
+            compare(slider.value, 0.5)
+            slider.moved(0.25)
+            compare(stream.volume, 16384)
+            compare(slider.value, 0.25)
+            slider.moved(0)
+            verify(stream.muted)
+            slider.moved(0.4)
+            verify(!stream.muted)
+            fuzzyCompare(slider.value, 0.4, 0.001)
+        }
+
+        Component {
+            id: streamFake
+            QtObject {
+                property string name: "Playback"
+                property var client: ({ name: "Google Chrome" })
+                property var properties: ({ "application.process.binary": "chrome" })
+                property int volume: 32768
+                property bool muted: false
+            }
         }
 
         // The Music tab is made again on each open; its time must come from the island's one clock,
@@ -938,6 +1439,33 @@ Item {
             // Paused: no level wanted and the bars rest.
             const paused = make({ playbackStatus: L.Status.Paused }).island
             compare(paused.wantsLevel, false)
+        }
+
+        // Anything still animating out of sight has every frame drawn for nothing.
+        function test_nothing_moves_out_of_sight() {
+            const { island } = make({ track: "A very long song title that can never fit in the small pill at all" })
+            island.lyrics = null
+            const bars = findChild(island, "bars"), title = findChild(island, "compactTitle")
+            verify(bars.running)
+            verify(title.scrolls)
+            tryVerify(() => title.scrollX < 0, 4000)
+            // Folded away: it all stands still, and goes on once it's back.
+            island.hiddenByUser = true
+            tryCompare(island, "height", 0)
+            verify(!bars.running)
+            verify(!island.wantsLevel)
+            const at = title.scrollX
+            wait(200)
+            compare(title.scrollX, at)
+            island.hiddenByUser = false
+            tryCompare(island, "height", 32)
+            verify(bars.running)
+            verify(island.wantsLevel)
+            tryVerify(() => title.scrollX !== at, 4000)
+            // The open panel covers the pill's bars.
+            island.toggleFromKeyboard()
+            tryCompare(island, "mode", "open")
+            verify(!bars.running)
         }
 
         function test_level_only_wanted_while_bars_show() {
@@ -1075,7 +1603,7 @@ Item {
 
         function test_low_bluetooth_device_glance() {
             const { island } = make(null)
-            island.btDevices = [{ name: "Noise Earbuds", battery: 9, icon: "audio-headset", path: "/x" }]
+            island.devices = [{ name: "Noise Earbuds", battery: 9, icon: "audio-headset", path: "/x" }]
             island.refreshGlance()
             compare(island.glance.kind, "deviceLow")
             compare(findChild(island, "glanceTitle").text, "Noise Earbuds")
@@ -1219,29 +1747,6 @@ Item {
             compare(island.open, false)
         }
 
-        function test_home_prayer_line() {
-            const { island } = make(null)
-            const at = (h, m) => new Date(2026, 0, 15, h, m).getTime()
-            const today = [{ key: "subuh", name: "Subuh", ms: at(4, 28) }, { key: "dzuhur", name: "Dzuhur", ms: at(12, 6) },
-                           { key: "ashar", name: "Ashar", ms: at(15, 30) }, { key: "maghrib", name: "Maghrib", ms: at(18, 19) },
-                           { key: "isya", name: "Isya", ms: at(19, 33) }]
-            island.now = () => new Date(2026, 0, 15, 15, 18)
-            island.prayers = { day: n => n === 0 ? today : [], next: nowMs => today.find(p => p.ms > nowMs) || null }
-            island.open = true
-            tryCompare(island, "height", island.size.h)
-            const line = findChild(island, "prayerLine")
-            tryCompare(line, "visible", true)
-            compare(line.times.map(p => p.name + " " + p.time), ["Subuh 04:28", "Dzuhur 12:06", "Ashar 15:30", "Maghrib 18:19", "Isya 19:33"])
-            compare(line.nextKey, "ashar")
-            // Under the timer, right of Up next.
-            const up = findChild(island, "upNext")
-            verify(line.mapToItem(island, 0, 0).x >= up.mapToItem(island, up.width, 0).x)
-            island.prayers = { day: n => [], next: nowMs => null }
-            tryCompare(findChild(island, "prayerNoPlace"), "visible", true)
-            island.prayers = null
-            tryCompare(findChild(island, "prayerLine"), "visible", false)
-        }
-
         function test_peek_shows_current_activity() {
             const { island, timer } = make(null, true)
             mouseMove(island, 10, 10)
@@ -1333,13 +1838,13 @@ Item {
                 mouseMove(island, 10, 10)
                 mouseClick(island, 10, 10)
                 tryCompare(island, "mode", "open")
-                tryCompare(island, "height", island.size.h)
-                const content = findChild(island, "tabContent")
-                compare(findChild(island, "homeTab").implicitHeight, content.height)
-                if (props === null)
-                    verify(island.height < 420)
-                mouseClick(findChild(island, "tab-music"))
+                // As tall as the other tabs, whatever is on it.
                 tryCompare(island, "height", 420)
+                const content = findChild(island, "tabContent")
+                verify(findChild(island, "homeTab").implicitHeight <= content.height)
+                mouseClick(findChild(island, "tab-music"))
+                wait(300)
+                compare(island.height, 420)
                 island.open = false
             }
         }
@@ -1402,8 +1907,7 @@ Item {
             mouseClick(island, 10, 10)
             tryCompare(island, "open", true)
             tryCompare(island, "height", island.size.h)
-            mouseClick(findChild(island, "tab-more"))
-            mouseClick(findChild(island, "menu-links"))
+            findChild(island, "homePanel").tab = "links"
             mouseClick(findChild(island, "link-0"))
             compare(opened, "https://example.com")
             compare(island.open, false)
@@ -1419,8 +1923,7 @@ Item {
             mouseClick(island, 10, 10)
             tryCompare(island, "open", true)
             tryCompare(island, "height", island.size.h)
-            mouseClick(findChild(island, "tab-more"))
-            mouseClick(findChild(island, "menu-color"))
+            findChild(island, "homePanel").tab = "color"
             mouseClick(findChild(island, "format-rgb"))
             compare(copied, "rgb(255, 55, 95)")
             mouseClick(findChild(island, "pickColor"))
@@ -1428,24 +1931,15 @@ Item {
             compare(island.open, false)
         }
 
-        function test_more_menu_picks_extra_tab() {
+        function test_tools_have_their_own_tabs() {
             const { island } = make()
-            mouseMove(island, 10, 10)
-            mouseClick(island, 10, 10)
-            tryCompare(island, "open", true)
-            tryCompare(island, "height", island.size.h)
-            compare(findChild(island, "tabLabel-extra").text, "Clipboard")
-            mouseClick(findChild(island, "tab-more"))
-            const menu = findChild(island, "moreMenu")
-            compare(menu.visible, true)
-            mouseClick(findChild(island, "menu-notes"))
-            compare(menu.visible, false)
-            compare(findChild(island, "homePanel").tab, "notes")
-            compare(island.extraTool, "notes")
-            compare(findChild(island, "tabLabel-extra").text, "Notes")
+            const panel = openTab(island, "todo")
+            for (const key of ["clipboard", "notes", "shelf", "links", "color"])
+                verify(findChild(panel, "tab-" + key), key)
+            compare(findChild(panel, "tab-more"), null)
+            panel.tab = "clipboard"
             compare(island.wantsKeyboard, true)
-            mouseClick(findChild(island, "tab-home"))
-            compare(island.wantsKeyboard, false)
+            compare(findChild(panel, "tabLabel-clipboard").text, "Clipboard")
         }
 
         function test_volume_alert_then_back() {
@@ -1688,26 +2182,6 @@ Item {
             compare(island.open, false)
         }
 
-        function test_prayer_alert_click_closes_it() {
-            const { island } = make(null)
-            island.showAlert({ kind: "prayer", name: "Maghrib", time: "17:58" }, 5000)
-            const row = findChild(island, "prayerAlert")
-            tryCompare(row, "visible", true)
-            compare(findChild(island, "prayerAlertName").text, "Maghrib")
-            compare(findChild(island, "prayerAlertTime").text, "17:58")
-            mouseClick(island, island.width / 2, 10)
-            compare(island.alert, null)
-            compare(island.open, false)
-        }
-
-        function test_prayer_reminder_alert() {
-            const { island } = make(null)
-            island.showAlert({ kind: "prayerSoon", name: "Dzuhur", time: "in 25 min" }, 5000)
-            tryCompare(findChild(island, "prayerAlert"), "visible", true)
-            compare(findChild(island, "prayerAlertName").text, "Dzuhur")
-            compare(findChild(island, "prayerAlertTime").text, "in 25 min")
-        }
-
         function test_device_alert() {
             const { island } = make(null)
             island.showAlert({ kind: "device", name: "Galaxy Buds2", icon: "audio-headset", connected: true, battery: 82 }, 5000)
@@ -1845,8 +2319,8 @@ Item {
         function test_compact_title_scrolls_only_when_too_long() {
             const { island } = make({ track: "x".repeat(200) })
             tryCompare(findChild(island, "compactTitle"), "scrolls", true)
-            const short = make({ track: "Hi" })
-            tryCompare(findChild(short.island, "compactTitle"), "scrolls", false)
+            const brief = make({ track: "Hi" })
+            tryCompare(findChild(brief.island, "compactTitle"), "scrolls", false)
         }
 
         function test_pill_shows_the_lyric_line() {

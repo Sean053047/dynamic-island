@@ -1,248 +1,230 @@
 import QtQuick
-import "logic.js" as L
 import QtQuick.Controls as QQC
+import "logic.js" as L
 
-// Lyrics from LyricsSource: synced ones follow the song and seek on click; plain ones scroll.
-// Synced lyrics move like Spotifry's lyrics page: the line coming up grows a little before its
-// turn, each word lifts and lights as it's sung, lines fade with distance, and the page moves in
-// a loose chain, the lines below following one after another.
-// ponytail: no blur on far lines (Spotifry has one); it costs a layer per line for little at this size.
+// Lyrics in a dark rounded box: the line being sung in bright white in the middle, the ones around it
+// in grey, as many as fit. The page scrolls along with the song. Clicking a line, or Enter on it with
+// the keyboard cursor, jumps the song there. Lyrics without times just scroll by hand.
 Item {
     id: view
 
+    // From LyricsSource.
     property string state: "idle"
     property var lines: []
     property string plain: ""
     property real positionMs: 0
     property bool playing: false
     signal seekRequested(real ms)
+    // How much of the box is open, from its left edge. The text keeps its full width behind it, so its
+    // lines don't wrap differently on the way.
+    property real openWidth: width
 
     readonly property bool synced: state === "synced"
-    readonly property color ink: palette.windowText
-    // How far below the top the sung line rests, so the line before it still shows above.
-    readonly property int restAt: 26
+    // The box is dark in either theme, so its text doesn't follow the theme's colours.
+    readonly property color sungColor: "#ffffff"
+    readonly property color restColor: Qt.rgba(1, 1, 1, 0.42)
+    // A line lights this much before it's sung, so it's there to be read in time.
+    readonly property int leadMs: 150
 
-    // The position counted on every frame between updates, so words light on time. It never
-    // steps back for a small correction, and never runs more than 0.6 s past the last update.
-    property real smoothMs: 0
+    // The line being sung, or -1 before the first. It changes only when the next one is due, so
+    // nothing is redrawn in between.
+    property int current: -1
     property real baseMs: 0
     property real baseAt: 0
     onPositionMsChanged: {
         baseMs = positionMs
         baseAt = Date.now()
-        if (!playing || positionMs > smoothMs || smoothMs - positionMs > 300)
-            smoothMs = positionMs
+        update()
     }
-    FrameAnimation {
-        running: view.playing && view.synced && view.visible
-        onTriggered: {
-            const next = view.baseMs + Math.min(600, Date.now() - view.baseAt)
-            if (next > view.smoothMs || view.smoothMs - next > 300)
-                view.smoothMs = next
+    onPlayingChanged: {
+        baseMs = positionMs
+        baseAt = Date.now()
+        update()
+    }
+    function update() {
+        turn.stop()
+        // Out of sight it stands still: moving would redraw the whole panel for nothing.
+        if (!visible || !synced)
+            return
+        const at = baseMs + (playing ? Date.now() - baseAt : 0) + leadMs
+        const line = L.lyricLine(lines, at)
+        // The player's own reports can be a little behind the count; that isn't a step back.
+        if (line !== current - 1 || at < lines[current].ms - 400)
+            current = line
+        const next = lines[current + 1]
+        if (playing && next) {
+            turn.interval = Math.max(20, Math.min(60000, next.ms - at))
+            turn.start()
         }
     }
-
-    readonly property int current: synced ? L.lyricLine(lines, smoothMs) : -1
-    readonly property real focusLine: synced ? L.lyricFocus(lines, smoothMs) : -1
-
-    // Reading by hand (the wheel or a drag) stops the page following for 3 seconds.
-    property real readingUntil: 0
-    property int followed: -1
-    signal shifted(int prev, int now, real px)
-
-    onCurrentChanged: {
-        if (Date.now() < readingUntil)
-            return
-        if (L.lyricChains(followed, current))
-            chainDelay.restart()
-        else
-            follow(false)
+    Timer {
+        id: turn
+        onTriggered: view.update()
     }
-    onLinesChanged: {
-        followed = -1
+
+    // The lines are made the first time they show; most times the panel opens, they never do.
+    property bool seen: false
+    Component.onCompleted: if (visible) seen = true
+    onVisibleChanged: {
+        if (!visible) {
+            turn.stop()
+            glide.stop()
+            return
+        }
+        seen = true
+        baseMs = positionMs
+        baseAt = Date.now()
+        update()
         Qt.callLater(view.follow, false)
     }
-    onVisibleChanged: if (visible) Qt.callLater(view.follow, false)
-    onHeightChanged: Qt.callLater(view.follow, false)
-
-    // Moves the page so the sung line rests at restAt; chained, every line starts where it was
-    // and travels home after its turn.
-    function follow(chain) {
-        const row = rows.itemAt(Math.max(0, current))
-        if (!row)
-            return
-        const to = Math.max(0, row.y - restAt)
-        const px = to - list.contentY
-        list.contentY = to
-        shifted(followed, current, chain ? px : 0)
-        followed = current
+    onLinesChanged: {
+        current = -1
+        reading.stop()
+        update()
+        Qt.callLater(view.follow, false)
     }
+    onSyncedChanged: update()
+    onCurrentChanged: follow(true)
+    onHeightChanged: if (view.visible) Qt.callLater(view.follow, false)
+
+    // Reading by hand (the wheel, a drag or the arrow keys) stops the page following for a while.
     Timer {
-        id: chainDelay
-        interval: L.LYRIC_SCROLL_DELAY_MS
+        id: reading
+        interval: 4000
         onTriggered: view.follow(true)
     }
-
-    Text {
-        objectName: "lyricsStatus"
-        visible: !view.synced && view.state !== "plain"
-        anchors.verticalCenter: parent.verticalCenter
-        text: view.state === "loading" ? "Looking for lyrics…"
-            : view.state === "instrumental" ? "Instrumental"
-            : view.state === "off" ? "Lyrics are off in Settings"
-            : "No lyrics found for this song"
-        color: palette.placeholderText
-        font.pixelSize: 13
+    function hold() {
+        glide.stop()
+        reading.restart()
     }
 
-    FontMetrics {
-        id: metrics
-        font.pixelSize: 14
-        font.weight: Font.DemiBold
+    // Puts the sung line in the middle of the box.
+    function follow(smoothly) {
+        const row = rows.itemAt(Math.max(0, current))
+        if (!row || !visible || reading.running)
+            return
+        const to = Math.max(0, Math.min(list.contentHeight - list.height, row.y + column.y + row.height / 2 - list.height / 2))
+        glide.stop()
+        if (smoothly && Math.abs(to - list.contentY) < list.height * 1.5) {
+            glide.to = to
+            glide.start()
+        } else {
+            list.contentY = to
+        }
+    }
+    NumberAnimation {
+        id: glide
+        target: list
+        property: "contentY"
+        duration: 450
+        easing.type: Easing.InOutQuad
     }
 
-    Flickable {
-        id: list
-        objectName: "lyricsList"
-        visible: view.synced
-        anchors.fill: parent
-        clip: true
-        contentWidth: width
-        // Room below the last line, so it too can rest at the top.
-        contentHeight: column.height + height
-        boundsBehavior: Flickable.StopAtBounds
-        onMovementStarted: view.readingUntil = Date.now() + 3000
+    Rectangle {
+        objectName: "lyricsBox"
+        width: view.openWidth
+        height: view.height
+        radius: 18
+        color: Qt.rgba(0.05, 0.05, 0.06, 0.72)
+        border.color: Qt.rgba(1, 1, 1, 0.08)
+    }
 
-        Column {
-            id: column
-            width: list.width
-            spacing: 6
+    Item {
+        width: view.openWidth
+        height: view.height
+        clip: view.openWidth < view.width
+        Item {
+            width: view.width
+            height: view.height
 
-            Repeater {
-                id: rows
-                model: view.synced ? view.lines : []
+            Flickable {
+                id: list
+                objectName: "lyricsList"
+                visible: view.synced
+                anchors.fill: parent
+                anchors.margins: 14
+                clip: true
+                contentWidth: width
+                contentHeight: column.height + 2 * column.y
+                boundsBehavior: Flickable.StopAtBounds
+                onMovementStarted: view.hold()
+                onMovementEnded: view.hold()
 
-                delegate: Item {
-                    id: row
-                    required property var modelData
-                    required property int index
-                    objectName: "lyricLine" + index
-                    // Lines from the focus: 0 on it, negative behind it.
-                    readonly property real d: index - view.focusLine
-                    readonly property bool near: Math.abs(d) < 2
-                    // Far lines don't follow the clock, so they don't redraw every frame.
-                    readonly property real ms: near ? view.smoothMs : (d > 0 ? -1e12 : 1e12)
-                    readonly property bool byWord: !!modelData.words && modelData.words.length > 0
-                    width: column.width
-                    // The focus line grows without pushing the others, as in Spotifry.
-                    height: body.height
+                Column {
+                    id: column
+                    // Room above the first line and below the last, so they too can be in the middle.
+                    y: Math.max(0, list.height / 2 - 18)
+                    width: list.width
+                    // New lines get their places a frame later; only then is there a line to go to.
+                    onHeightChanged: if (view.visible) Qt.callLater(view.follow, false)
 
-                    property real offset: 0
-                    transform: Translate { y: row.offset }
+                    Repeater {
+                        id: rows
+                        model: view.synced && view.seen ? view.lines : []
 
-                    Connections {
-                        target: view
-                        function onShifted(prev, now, px) {
-                            move.stop()
-                            row.offset = px === 0 ? 0 : row.offset + px
-                            if (px !== 0) {
-                                wait.duration = L.chainDelayMs(row.index, prev, now)
-                                move.start()
+                        delegate: Rectangle {
+                            id: row
+                            required property var modelData
+                            required property int index
+                            readonly property bool sung: index === view.current
+                            objectName: "lyricLine" + index
+                            width: column.width
+                            height: words.height + 14
+                            radius: 10
+                            color: lineArea.containsMouse || keyInside ? Qt.rgba(1, 1, 1, 0.08) : "transparent"
+                            // The panel's keyboard cursor is on this line.
+                            property bool keyInside: false
+                            onKeyInsideChanged: if (keyInside) view.hold()
+
+                            Text {
+                                id: words
+                                objectName: "lyricText" + row.index
+                                anchors.verticalCenter: parent.verticalCenter
+                                x: 16
+                                width: parent.width - 32
+                                horizontalAlignment: Text.AlignHCenter
+                                wrapMode: Text.WordWrap
+                                text: String(row.modelData.text || "").trim() || "♪"
+                                color: row.sung ? view.sungColor : lineArea.containsMouse || row.keyInside ? Qt.rgba(1, 1, 1, 0.7) : view.restColor
+                                Behavior on color { ColorAnimation { duration: 220 } }
+                                font.pixelSize: 16
+                                // The same weight for all: a bolder one would wrap differently and move the page.
+                                font.weight: Font.DemiBold
+                                scale: row.sung ? 1.06 : 1
+                                Behavior on scale { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
                             }
-                        }
-                    }
-                    SequentialAnimation {
-                        id: move
-                        PauseAnimation { id: wait }
-                        NumberAnimation {
-                            target: row
-                            property: "offset"
-                            to: 0
-                            duration: L.LYRIC_TRAVEL_MS
-                            easing.type: Easing.InOutQuad
-                        }
-                    }
-
-                    Item {
-                        id: body
-                        width: parent.width * 0.9
-                        height: row.byWord ? words.height : whole.height
-                        scale: L.focusScale(row.d)
-                        transformOrigin: Item.Left
-
-                        // A line without word times lights as a whole.
-                        Text {
-                            id: whole
-                            visible: !row.byWord
-                            width: parent.width
-                            text: row.modelData.text || "♪"
-                            wrapMode: Text.WordWrap
-                            font: metrics.font
-                            color: view.ink
-                            opacity: {
-                                const lit = row.ms >= row.modelData.ms ? L.lineLight(row.ms, row.modelData) : 0
-                                return L.unlitAlpha(row.d) + (L.litAlpha(row.d) - L.unlitAlpha(row.d)) * lit
-                            }
-                        }
-
-                        // A line with word times: each word lifts and lights as it's sung.
-                        Flow {
-                            id: words
-                            visible: row.byWord
-                            width: parent.width
-                            Repeater {
-                                model: row.byWord ? row.modelData.words : []
-                                delegate: Text {
-                                    required property var modelData
-                                    readonly property string word: String(modelData.text)
-                                    text: word.trim()
-                                    // The space after a word, if it has one; syllables of one word sit together.
-                                    rightPadding: /\s$/.test(word) ? metrics.advanceWidth(" ") : 0
-                                    font: metrics.font
-                                    color: view.ink
-                                    opacity: {
-                                        const un = L.unlitAlpha(row.d)
-                                        return un + (L.litAlpha(row.d) - un) * L.wordSweep(row.ms, modelData)
-                                    }
-                                    transform: Translate { y: -2.5 * L.wordRise(row.ms, modelData) }
+                            MouseArea {
+                                id: lineArea
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    // Its place in the middle right away, wherever the reading had got to.
+                                    reading.stop()
+                                    view.seekRequested(row.modelData.ms)
+                                    view.follow(true)
                                 }
                             }
                         }
                     }
                 }
             }
-        }
-    }
-    // One click area over the whole list picks the line under the pointer, also while the page
-    // is moving. The wheel still scrolls the list.
-    MouseArea {
-        objectName: "lyricsClickArea"
-        visible: list.visible
-        anchors.fill: list
-        cursorShape: Qt.PointingHandCursor
-        onClicked: mouse => {
-            const p = column.mapFromItem(this, mouse.x, mouse.y)
-            const row = column.childAt(p.x, p.y)
-            if (row && row.index !== undefined)
-                view.seekRequested(view.lines[row.index].ms)
-        }
-        onWheel: wheel => {
-            view.readingUntil = Date.now() + 3000
-            list.contentY = Math.max(0, Math.min(list.contentHeight - list.height, list.contentY - wheel.angleDelta.y / 2))
-        }
-    }
 
-    QQC.ScrollView {
-        visible: view.state === "plain"
-        anchors.fill: parent
-        Text {
-            objectName: "lyricsPlain"
-            width: view.width - 12
-            text: view.plain
-            color: palette.text
-            font.pixelSize: 13
-            lineHeight: 1.2
-            wrapMode: Text.WordWrap
+            QQC.ScrollView {
+                visible: view.state === "plain"
+                anchors.fill: parent
+                anchors.margins: 18
+                Text {
+                    objectName: "lyricsPlain"
+                    width: view.width - 48
+                    text: view.plain
+                    color: Qt.rgba(1, 1, 1, 0.75)
+                    font.pixelSize: 14
+                    lineHeight: 1.35
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
+                }
+            }
         }
     }
 }

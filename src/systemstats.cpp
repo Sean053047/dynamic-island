@@ -8,6 +8,7 @@
 #include <QRegularExpression>
 #include <QStandardPaths>
 #include <QProcess>
+#include <QtConcurrentRun>
 #include <QStorageInfo>
 #include <QThread>
 #include <csignal>
@@ -282,7 +283,8 @@ void SystemStats::sample()
     m_havePrevNet = true;
     m_netClock.restart();
 
-    // The process walk costs ~20 ms, so it runs on every second sample only.
+    // The process walk costs ~20 ms, so it runs on every second sample only, and on another thread:
+    // on this one it held up the panel's animation when the tab opened.
     if (m_sampleCount++ % 2 == 0)
         sampleApps();
 
@@ -291,18 +293,25 @@ void SystemStats::sample()
 
 void SystemStats::sampleApps()
 {
-    struct Group {
-        qint64 delta = 0;
-        qint64 memory = 0;
-        QList<qint64> pids;
-        QString comm;
-    };
-    static const long hz = sysconf(_SC_CLK_TCK);
-    static const long pageSize = sysconf(_SC_PAGESIZE);
+    if (m_walking)
+        return;
+    m_walking = true;
     const double secs = m_appClock.isValid() ? m_appClock.nsecsElapsed() / 1e9 : 0;
+    m_appClock.restart();
+    QtConcurrent::run(&SystemStats::walkApps, m_prevTicks).then(this, [this, secs, round = m_walkRound](const AppWalk &walk) {
+        if (round != m_walkRound)
+            return;
+        m_walking = false;
+        showApps(walk, secs);
+        Q_EMIT changed();
+    });
+}
+
+SystemStats::AppWalk SystemStats::walkApps(const QHash<qint64, qint64> &prevTicks)
+{
+    static const long pageSize = sysconf(_SC_PAGESIZE);
     const long me = long(getuid());
-    QHash<QString, Group> groups;
-    QHash<qint64, qint64> ticksNow;
+    AppWalk walk;
 
     for (const QString &name : QDir(QStringLiteral("/proc")).entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
         bool ok = false;
@@ -318,19 +327,24 @@ void SystemStats::sampleApps()
         if (ticks < 0 || statm.isEmpty())
             continue;
         const QString key = appKey(read(dir + QStringLiteral("cgroup")), readLink(dir + QStringLiteral("exe")));
-        Group &g = groups[key];
+        AppGroup &g = walk.groups[key];
         g.pids.append(pid);
         // Resident minus shared pages is the private memory System Monitor shows; plain RSS counts shared pages once per process.
         const QStringList m = statm.split(QLatin1Char(' '));
         g.memory += qMax<qint64>(0, m.value(1).toLongLong() - m.value(2).toLongLong()) * pageSize;
         if (g.comm.isEmpty())
             g.comm = read(dir + QStringLiteral("comm")).trimmed();
-        ticksNow.insert(pid, ticks);
-        const auto prev = m_prevTicks.constFind(pid);
-        if (prev != m_prevTicks.cend() && ticks >= *prev)
+        walk.ticks.insert(pid, ticks);
+        const auto prev = prevTicks.constFind(pid);
+        if (prev != prevTicks.cend() && ticks >= *prev)
             g.delta += ticks - *prev;
     }
+    return walk;
+}
 
+void SystemStats::showApps(const AppWalk &walk, double secs)
+{
+    static const long hz = sysconf(_SC_CLK_TCK);
     struct Row {
         QVariantMap map;
         int cpu;
@@ -338,7 +352,7 @@ void SystemStats::sampleApps()
     };
     QList<Row> rows;
     m_groupPids.clear();
-    for (auto it = groups.cbegin(); it != groups.cend(); ++it) {
+    for (auto it = walk.groups.cbegin(); it != walk.groups.cend(); ++it) {
         const QString &key = it.key();
         m_groupPids.insert(key, it->pids);
         auto label = m_appLabels.find(key);
@@ -382,9 +396,8 @@ void SystemStats::sampleApps()
     for (int i = 0; i < qMin<qsizetype>(3, rows.size()); ++i)
         m_topApps.append(rows[i].map);
 
-    m_prevTicks = ticksNow;
+    m_prevTicks = walk.ticks;
     m_havePrevApps = true;
-    m_appClock.restart();
 }
 
 void SystemStats::refreshNetworkName()
@@ -442,6 +455,8 @@ void SystemStats::reset()
     m_havePrevApps = false;
     m_sampleCount = 0;
     m_appClock.invalidate();
+    m_walking = false;
+    ++m_walkRound;
     m_cpuPercent = -1;
     m_rxRate = m_txRate = -1;
     Q_EMIT changed();

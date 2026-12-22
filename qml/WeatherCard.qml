@@ -92,6 +92,8 @@ Column {
 
     // Handlers, not a MouseArea: a Column places its children itself.
     readonly property bool clickable: hasData && !!weather.forecastUrl
+    readonly property bool keyClickable: clickable
+    function keyClick(right) { if (!right) card.forecastRequested(card.weather.forecastUrl) }
     TapHandler {
         enabled: card.clickable
         onTapped: card.forecastRequested(card.weather.forecastUrl)

@@ -41,8 +41,10 @@ void BluetoothWatcher::refresh()
         call->deleteLater();
         const QDBusPendingReply<BluezObjects> reply = *call;
         const QVariantList list = reply.isValid() ? connectedDevices(reply.value()) : QVariantList();
-        if (list != m_devices) {
+        const QVariantList paired = reply.isValid() ? pairedDevices(reply.value()) : QVariantList();
+        if (list != m_devices || paired != m_paired) {
             m_devices = list;
+            m_paired = paired;
             Q_EMIT devicesChanged();
         }
     });
@@ -58,6 +60,9 @@ QVariantList BluetoothWatcher::connectedDevices(const BluezObjects &objects)
         QVariantMap d = describe(device, it.value().value(QStringLiteral("org.bluez.Battery1")), true);
         d.remove(QStringLiteral("connected"));
         d.insert(QStringLiteral("path"), it.key().path());
+        // The service AirPods offer their batteries on.
+        const bool pods = device.value(QStringLiteral("UUIDs")).toStringList().contains(QLatin1String("74ec2172-0bad-4d01-8f77-997b2be0722a"));
+        d.insert(QStringLiteral("pods"), pods ? device.value(QStringLiteral("Address")).toString() : QString());
         found.append(d);
     }
     std::sort(found.begin(), found.end(), [](const QVariantMap &a, const QVariantMap &b) {
@@ -67,6 +72,63 @@ QVariantList BluetoothWatcher::connectedDevices(const BluezObjects &objects)
     for (const QVariantMap &d : found)
         out.append(d);
     return out;
+}
+
+QVariantList BluetoothWatcher::pairedDevices(const BluezObjects &objects)
+{
+    QList<QVariantMap> found;
+    for (auto it = objects.cbegin(); it != objects.cend(); ++it) {
+        const QVariantMap device = it.value().value(QStringLiteral("org.bluez.Device1"));
+        if (device.isEmpty() || !(device.value(QStringLiteral("Paired")).toBool() || device.value(QStringLiteral("Bonded")).toBool()))
+            continue;
+        QVariantMap d = describe(device, it.value().value(QStringLiteral("org.bluez.Battery1")), device.value(QStringLiteral("Connected")).toBool());
+        d.insert(QStringLiteral("path"), it.key().path());
+        found.append(d);
+    }
+    std::sort(found.begin(), found.end(), [](const QVariantMap &a, const QVariantMap &b) {
+        const bool ac = a.value(QStringLiteral("connected")).toBool(), bc = b.value(QStringLiteral("connected")).toBool();
+        if (ac != bc)
+            return ac;
+        return a.value(QStringLiteral("name")).toString().localeAwareCompare(b.value(QStringLiteral("name")).toString()) < 0;
+    });
+    QVariantList out;
+    for (const QVariantMap &d : found)
+        out.append(d);
+    return out;
+}
+
+void BluetoothWatcher::connectDevice(const QString &path)
+{
+    call(path, QStringLiteral("Connect"));
+}
+
+void BluetoothWatcher::disconnectDevice(const QString &path)
+{
+    call(path, QStringLiteral("Disconnect"));
+}
+
+void BluetoothWatcher::call(const QString &path, const QString &method)
+{
+    if (!m_busy.isEmpty() || !path.startsWith(QLatin1String("/org/bluez/")))
+        return;
+    m_busy = path;
+    Q_EMIT busyChanged();
+    auto msg = QDBusMessage::createMethodCall(kBluez, path, QStringLiteral("org.bluez.Device1"), method);
+    // Connecting pages the device, which takes up to half a minute when it's out of range.
+    auto *pending = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(msg, 40000), this);
+    connect(pending, &QDBusPendingCallWatcher::finished, this, [this, pending, method] {
+        pending->deleteLater();
+        const QDBusPendingReply<> reply = *pending;
+        m_busy.clear();
+        Q_EMIT busyChanged();
+        if (reply.isError()) {
+            const QString name = reply.error().name();
+            Q_EMIT actionFailed(name.endsWith(QLatin1String(".NotReady")) ? QStringLiteral("Bluetooth is off")
+                                : method == QLatin1String("Connect") ? QStringLiteral("Couldn't connect: is it on and nearby?")
+                                                                     : QStringLiteral("Couldn't disconnect"));
+        }
+        refresh();
+    });
 }
 
 void BluetoothWatcher::onPropertiesChanged(const QString &interface, const QVariantMap &changed, const QStringList &, const QDBusMessage &message)
@@ -101,7 +163,9 @@ void BluetoothWatcher::report(const QString &path, bool connected)
         auto *battery = new QDBusPendingCallWatcher(getAll(QStringLiteral("org.bluez.Battery1")), this);
         connect(battery, &QDBusPendingCallWatcher::finished, this, [=, this] {
             battery->deleteLater();
-            Q_EMIT deviceChanged(describe(props, QDBusPendingReply<QVariantMap>(*battery).value(), connected));
+            QVariantMap d = describe(props, QDBusPendingReply<QVariantMap>(*battery).value(), connected);
+            d.insert(QStringLiteral("path"), path);
+            Q_EMIT deviceChanged(d);
         });
     });
 }

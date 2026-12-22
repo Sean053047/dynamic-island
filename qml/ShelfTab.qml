@@ -83,6 +83,8 @@ Item {
                     required property string modelData
                     required property int index
                     objectName: "shelfFile-" + index
+                    // The keyboard cursor is on the file or its button.
+                    property bool keyInside: false
                     width: 84
                     height: 92
 
@@ -139,7 +141,7 @@ Item {
                     }
                     Rectangle {
                         objectName: "shelfRemove-" + file.index
-                        visible: dragArea.containsMouse || removeArea.containsMouse
+                        visible: dragArea.containsMouse || removeArea.containsMouse || file.keyInside
                         x: parent.width / 2 + 18
                         y: -6
                         width: 20

@@ -19,11 +19,11 @@ qt_standard_project_setup(REQUIRES 6.8)
 qt_add_executable(dynamic-island src/main.cpp)
 qt_add_qml_module(dynamic-island
     URI Island
-    SOURCES src/inputregion.h src/inputregion.cpp src/notifier.h src/notifier.cpp src/systemstatus.h src/systemstatus.cpp src/systemstats.h src/systemstats.cpp src/appconfig.h src/appconfig.cpp src/calendarsource.h src/calendarsource.cpp src/clipboardhistory.h src/clipboardhistory.cpp src/notesstore.h src/notesstore.cpp src/todostore.h src/todostore.cpp src/covercolor.h src/covercolor.cpp src/blursettings.h src/blursettings.cpp src/windowactivator.h src/windowactivator.cpp src/notificationwatcher.h src/notificationwatcher.cpp src/notificationlog.h src/notificationlog.cpp src/bluetoothwatcher.h src/bluetoothwatcher.cpp src/plasmasettings.h src/plasmasettings.cpp src/camerawatcher.h src/camerawatcher.cpp src/capslockwatcher.h src/capslockwatcher.cpp src/updateswatcher.h src/updateswatcher.cpp src/jobwatcher.h src/jobwatcher.cpp src/fullscreenwatcher.h src/fullscreenwatcher.cpp src/panelshortcut.h src/panelshortcut.cpp src/mpriseeks.h src/mpriseeks.cpp src/soundplayer.h src/soundplayer.cpp
-    QML_FILES qml/Main.qml qml/logic.js qml/PlayerSource.qml qml/MprisPlayers.qml qml/Bars.qml qml/Island.qml qml/ControlButton.qml qml/CoverArt.qml qml/MusicPlayer.qml qml/HomePanel.qml qml/TimerModel.qml qml/TimerCard.qml qml/QuickButtons.qml qml/weather.js qml/WeatherSource.qml qml/WeatherCard.qml qml/MonthCalendar.qml qml/UpNext.qml qml/MusicCard.qml qml/Prefs.qml qml/Tape.qml qml/TimerTab.qml qml/Pill.qml qml/PixelCat.qml qml/IdleArt.qml qml/VolumeSlider.qml qml/Mixer.qml qml/SoundSource.qml qml/SettingsWindow.qml qml/ClipboardTab.qml qml/NotesTab.qml qml/AlertView.qml qml/ShelfTab.qml qml/QuickLinksTab.qml qml/ColorTab.qml qml/JobsModel.qml qml/NotificationHistory.qml qml/NotificationsTab.qml qml/TodoList.qml qml/LyricsSource.qml qml/LyricsView.qml qml/UpdatesTab.qml qml/Slide.qml qml/TourCard.qml qml/PillMenu.qml qml/PeekSeekBar.qml qml/LivePosition.qml qml/CoverFlyer.qml qml/BluetoothDevices.qml qml/PrayerCard.qml qml/PrayerSource.qml qml/SystemTab.qml
+    SOURCES src/inputregion.h src/inputregion.cpp src/notifier.h src/notifier.cpp src/systemstatus.h src/systemstatus.cpp src/systemstats.h src/systemstats.cpp src/appconfig.h src/appconfig.cpp src/calendarsource.h src/calendarsource.cpp src/clipboardhistory.h src/clipboardhistory.cpp src/notesstore.h src/notesstore.cpp src/todostore.h src/todostore.cpp src/covercolor.h src/covercolor.cpp src/blursettings.h src/blursettings.cpp src/windowactivator.h src/windowactivator.cpp src/notificationwatcher.h src/notificationwatcher.cpp src/notificationlog.h src/notificationlog.cpp src/bluetoothwatcher.h src/bluetoothwatcher.cpp src/podslink.h src/podslink.cpp src/logitechreceiver.h src/logitechreceiver.cpp src/wifinetworks.h src/wifinetworks.cpp src/plasmasettings.h src/plasmasettings.cpp src/camerawatcher.h src/camerawatcher.cpp src/capslockwatcher.h src/capslockwatcher.cpp src/updateswatcher.h src/updateswatcher.cpp src/jobwatcher.h src/jobwatcher.cpp src/fullscreenwatcher.h src/fullscreenwatcher.cpp src/panelshortcut.h src/panelshortcut.cpp src/mpriseeks.h src/mpriseeks.cpp
+    QML_FILES qml/Main.qml qml/logic.js qml/PlayerSource.qml qml/MprisPlayers.qml qml/Bars.qml qml/Island.qml qml/ControlButton.qml qml/CoverArt.qml qml/MusicPlayer.qml qml/HomePanel.qml qml/TimerModel.qml qml/TimerCard.qml qml/QuickButtons.qml qml/Arranger.qml qml/weather.js qml/WeatherSource.qml qml/DeviceLocation.qml qml/GeoClue.qml qml/WeatherCard.qml qml/MonthCalendar.qml qml/UpNext.qml qml/MusicCard.qml qml/Prefs.qml qml/Tape.qml qml/TimerTab.qml qml/Pill.qml qml/PixelCat.qml qml/IdleArt.qml qml/VolumeSlider.qml qml/Mixer.qml qml/SoundSource.qml qml/SettingsWindow.qml qml/ClipboardTab.qml qml/NotesTab.qml qml/AlertView.qml qml/ShelfTab.qml qml/QuickLinksTab.qml qml/ColorTab.qml qml/JobsModel.qml qml/NotificationHistory.qml qml/NotificationsTab.qml qml/TodoList.qml qml/LyricsSource.qml qml/LyricsView.qml qml/UpdatesTab.qml qml/Slide.qml qml/TourCard.qml qml/PillMenu.qml qml/PeekSeekBar.qml qml/LivePosition.qml qml/CoverFlyer.qml qml/BluetoothDevices.qml qml/DevicesTab.qml qml/DeviceSettings.qml qml/DevicesMenu.qml qml/DeviceIcon.qml qml/Earbud.qml qml/PodsCase.qml qml/PodsScene.qml qml/WifiPopup.qml qml/PowerMenu.qml qml/HomeNotifications.qml qml/PanelMenu.qml qml/SystemTab.qml
 )
 target_include_directories(dynamic-island PRIVATE src)
-qt_add_resources(dynamic-island "kwin" PREFIX "/" FILES data/kwin/fullscreen.js data/prayer.svg)
+qt_add_resources(dynamic-island "kwin" PREFIX "/" FILES data/kwin/fullscreen.js)
 qt_add_shaders(dynamic-island "shaders" PREFIX "/" FILES shaders/aurora.frag shaders/wave.frag shaders/fireflies.frag)
 target_link_libraries(dynamic-island PRIVATE Qt6::Widgets Qt6::Quick Qt6::DBus Qt6::Network Qt6::Concurrent KF6::CalendarCore KF6::GuiAddons KF6::ConfigCore KF6::IdleTime KF6::GlobalAccel KF6::WindowSystem PkgConfig::DBUS1 LayerShellQt::Interface)
 
@@ -31,10 +31,11 @@ include(GNUInstallDirs)
 install(TARGETS dynamic-island)
 # dyctl starts, stops and checks the installed island (on, off, restart, status).
 set(BIN ${CMAKE_INSTALL_FULL_BINDIR}/dynamic-island)
+# For "dyctl logitech", which puts it in place.
+set(RULES ${CMAKE_INSTALL_FULL_DATADIR}/dynamic-island/71-dynamic-island-logitech.rules)
+install(FILES data/71-dynamic-island-logitech.rules DESTINATION ${CMAKE_INSTALL_DATADIR}/dynamic-island)
 configure_file(data/dyctl.in dyctl @ONLY)
 install(PROGRAMS ${CMAKE_BINARY_DIR}/dyctl DESTINATION ${CMAKE_INSTALL_BINDIR})
-# Call to prayer: "Beautiful adhan" by Adam-synagda, Wikimedia Commons, CC0, EQ and loudness adjusted.
-install(FILES data/adzan.ogg DESTINATION ${CMAKE_INSTALL_DATADIR}/dynamic-island)
 
 enable_testing()
 find_program(QMLTESTRUNNER qmltestrunner HINTS ${QT6_INSTALL_PREFIX}/${QT6_INSTALL_BINS} /usr/lib/qt6/bin REQUIRED)
@@ -57,7 +58,7 @@ target_link_libraries(tst_systemstatus PRIVATE Qt6::Test Qt6::Gui Qt6::DBus Qt6:
 add_test(NAME cpp_systemstatus COMMAND tst_systemstatus)
 qt_add_executable(tst_systemstats tests/cpp/tst_systemstats.cpp src/systemstats.cpp src/systemstats.h src/systemstatus.cpp src/systemstatus.h)
 target_include_directories(tst_systemstats PRIVATE src)
-target_link_libraries(tst_systemstats PRIVATE Qt6::Test Qt6::Gui Qt6::DBus Qt6::Qml KF6::IdleTime KF6::ConfigCore)
+target_link_libraries(tst_systemstats PRIVATE Qt6::Test Qt6::Concurrent Qt6::Gui Qt6::DBus Qt6::Qml KF6::IdleTime KF6::ConfigCore)
 add_test(NAME cpp_systemstats COMMAND tst_systemstats)
 
 qt_add_executable(tst_calendar tests/cpp/tst_calendar.cpp src/calendarsource.cpp src/calendarsource.h)
@@ -105,7 +106,12 @@ target_include_directories(tst_history PRIVATE src)
 target_link_libraries(tst_history PRIVATE Qt6::Test Qt6::Qml)
 add_test(NAME cpp_history COMMAND tst_history)
 
-qt_add_executable(tst_watchers tests/cpp/tst_watchers.cpp src/notificationwatcher.cpp src/notificationwatcher.h src/jobwatcher.cpp src/jobwatcher.h src/bluetoothwatcher.cpp src/bluetoothwatcher.h
+qt_add_executable(tst_devices tests/cpp/tst_devices.cpp src/podslink.cpp src/podslink.h src/logitechreceiver.cpp src/logitechreceiver.h)
+target_include_directories(tst_devices PRIVATE src)
+target_link_libraries(tst_devices PRIVATE Qt6::Test Qt6::Qml)
+add_test(NAME cpp_devices COMMAND tst_devices)
+
+qt_add_executable(tst_watchers tests/cpp/tst_watchers.cpp src/notificationwatcher.cpp src/notificationwatcher.h src/jobwatcher.cpp src/jobwatcher.h src/bluetoothwatcher.cpp src/bluetoothwatcher.h src/wifinetworks.cpp src/wifinetworks.h
     src/plasmasettings.cpp src/plasmasettings.h src/camerawatcher.cpp src/camerawatcher.h src/capslockwatcher.cpp src/capslockwatcher.h src/updateswatcher.cpp src/updateswatcher.h src/fullscreenwatcher.cpp src/fullscreenwatcher.h src/inputregion.cpp src/inputregion.h)
 target_include_directories(tst_watchers PRIVATE src)
 target_link_libraries(tst_watchers PRIVATE Qt6::Test Qt6::Gui Qt6::DBus Qt6::Qml KF6::ConfigCore KF6::WindowSystem PkgConfig::DBUS1 LayerShellQt::Interface)

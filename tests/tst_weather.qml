@@ -36,6 +36,7 @@ TestCase {
         requested = []
         failing = false
         geo = { city: "Bandung", latitude: "-6.9", longitude: "107.6" }
+        place = { city: "Chhindwara", locality: "Chhindwara", principalSubdivision: "Madhya Pradesh", countryName: "India" }
     }
 
     function test_city_from_coordinates_when_ip_has_none() {
@@ -163,6 +164,71 @@ TestCase {
         pending[0].done(null, forecast)
         compare(a.latitude, -6.18)
         compare(a.longitude, 106.63)
+    }
+
+    function test_system_location_comes_before_ip() {
+        place = { city: "Taoyuan", locality: "Xinwu District", countryCode: "TW" }
+        const source = createTemporaryObject(sourceComp, tc, { locating: true })
+        source.refresh()
+        compare(requested.length, 0)
+        source.position = { latitude: 24.97, longitude: 121.11 }
+        source.locating = false
+        compare(source.city, "Xinwu District")
+        compare(source.country, "TW")
+        compare(source.latitude, 24.97)
+        compare(requested.some(u => u.indexOf("geojs") >= 0), false)
+        // The name is kept: a refresh only asks for the forecast.
+        requested = []
+        source.refresh()
+        compare(requested.length, 1)
+        verify(requested[0].indexOf("api.open-meteo.com") >= 0)
+        compare(source.city, "Xinwu District")
+    }
+
+    function test_ip_when_the_system_finds_nothing() {
+        const source = createTemporaryObject(sourceComp, tc, { locating: true })
+        source.locating = false
+        compare(source.city, "Bandung")
+    }
+
+    function test_chosen_city_beats_system_location() {
+        const source = createTemporaryObject(sourceComp, tc, { position: { latitude: 24.97, longitude: 121.11 },
+            override: { latitude: -7.25, longitude: 112.75, city: "Surabaya", country: "ID" } })
+        source.refresh()
+        compare(source.city, "Surabaya")
+    }
+
+    function test_device_position_is_rounded_or_dropped() {
+        const now = 1e12
+        compare(W.devicePosition(24.97234, 121.10561, 80, now, now), { latitude: 24.97, longitude: 121.11 })
+        compare(W.devicePosition(24.97, 121.11, 25000, now, now), null)
+        compare(W.devicePosition(24.97, 121.11, NaN, now, now), null)
+        compare(W.devicePosition(24.97, 121.11, 80, now - 2 * 3600000, now), null)
+        compare(W.devicePosition(NaN, NaN, 80, now, now), null)
+    }
+
+    Component { id: deviceComp; DeviceLocation { backend: "" } }
+
+    function test_device_location_settles() {
+        const device = createTemporaryObject(deviceComp, tc)
+        compare(device.locating, false)
+        device.active = true
+        compare(device.locating, true)
+        device.found(24.97234, 121.10561, 80, Date.now())
+        compare(device.locating, false)
+        compare(device.position, { latitude: 24.97, longitude: 121.11 })
+        device.failed()
+        compare(device.position, null)
+        device.active = false
+        compare(device.locating, false)
+        device.active = true
+        compare(device.locating, true)
+    }
+
+    function test_device_location_without_the_module() {
+        const device = createTemporaryObject(deviceComp, tc, { backend: "Missing.qml", active: true })
+        tryCompare(device, "locating", false, 3000)
+        compare(device.position, null)
     }
 
     function test_fahrenheit_asks_for_fahrenheit() {

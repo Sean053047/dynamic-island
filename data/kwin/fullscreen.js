@@ -97,14 +97,15 @@ function inZone(w, o) {
     return g.x < zx + ZONE_WIDTH && g.x + g.width > zx && g.y < r.y + ZONE_HEIGHT && g.y + g.height > r.y;
 }
 
-function reportCovered() {
+// force: send even when unchanged (the island may have missed or dropped the last answer).
+function reportCovered(force) {
     const names = [];
     for (const o of workspace.screens) {
         if (workspace.windowList().some(w => inZone(w, o)))
             names.push(o.name);
     }
     const joined = names.join(",");
-    if (joined === lastCovered)
+    if (joined === lastCovered && force !== true)
         return;
     lastCovered = joined;
     callDBus(SERVICE, PATH, IFACE, "reportCovered", joined);
@@ -138,3 +139,11 @@ workspace.windowRemoved.connect(onRemoved);
 workspace.currentDesktopChanged.connect(reportCovered);
 workspace.currentActivityChanged.connect(reportCovered);
 reportCovered();
+
+// A safety net: a state KWin passes through without a signal for us (the screen locking and
+// unlocking, an Activity seen as none meanwhile) could leave a stale answer, here or in the island.
+// Every few seconds the answer is worked out and sent again; the island acts only on a change.
+const recheck = new QTimer();
+recheck.interval = 3000;
+recheck.timeout.connect(() => reportCovered(true));
+recheck.start();

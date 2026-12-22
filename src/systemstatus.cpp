@@ -28,8 +28,11 @@ constexpr uint kChangeScreenSettings = 4;
 
 QDBusMessage notifyCall(const QString &method)
 {
-    return QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("/org/freedesktop/Notifications"),
-                                          QStringLiteral("org.freedesktop.Notifications"), method);
+    auto msg = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("/org/freedesktop/Notifications"),
+                                              QStringLiteral("org.freedesktop.Notifications"), method);
+    // With no notification service running, starting it only waits a minute for one that never comes.
+    msg.setAutoStartService(false);
+    return msg;
 }
 
 QDBusMessage screenSaverCall(const QString &method)
@@ -291,9 +294,10 @@ void SystemStatus::readDnd()
     auto get = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("/org/freedesktop/Notifications"),
                                               QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("Get"));
     get << QStringLiteral("org.freedesktop.Notifications") << QStringLiteral("Inhibited");
+    get.setAutoStartService(false);
     callAsync(this, get, [this](const QDBusMessage &reply) {
         m_inhibited = !reply.arguments().isEmpty() && reply.arguments().first().value<QDBusVariant>().variant().toBool();
-        m_dnd = silenced(m_dndCookie, m_trayDnd, m_inhibited, false);
+        m_dnd = silenced(m_ownDnd, m_trayDnd, m_inhibited, false);
         Q_EMIT changed();
     });
 }
@@ -360,9 +364,23 @@ void SystemStatus::setBluetooth(bool on)
 
 void SystemStatus::setDnd(bool on)
 {
-    if (on && !m_dndCookie) {
-        m_dndCookie = callForCookie(notifyCall(QStringLiteral("Inhibit")) << QStringLiteral("dynamic-island") << QStringLiteral("Do not disturb")
-                                                                       << QVariantMap());
+    // The island's own pop-ups go quiet by themselves, whatever Plasma answers.
+    const bool was = m_ownDnd;
+    m_ownDnd = on;
+    if (on && !was) {
+        // Plasma's pop-ups too, if its notification service is there at all: it comes with the
+        // system tray or the notifications widget, and a panel can have neither.
+        callAsync(this, notifyCall(QStringLiteral("Inhibit")) << QStringLiteral("dynamic-island") << QStringLiteral("Do not disturb") << QVariantMap(),
+                  [this](const QDBusMessage &reply) {
+                      const uint cookie = reply.type() == QDBusMessage::ReplyMessage && !reply.arguments().isEmpty() ? reply.arguments().first().toUInt() : 0;
+                      if (!cookie)
+                          return;
+                      // Turned off again (or asked twice) before the answer came.
+                      if (!m_ownDnd || m_dndCookie)
+                          QDBusConnection::sessionBus().send(notifyCall(QStringLiteral("UnInhibit")) << cookie);
+                      else
+                          m_dndCookie = cookie;
+                  });
     } else if (!on) {
         if (m_dndCookie) {
             QDBusConnection::sessionBus().send(notifyCall(QStringLiteral("UnInhibit")) << m_dndCookie);
@@ -373,6 +391,8 @@ void SystemStatus::setDnd(bool on)
              QStringLiteral("DoNotDisturb"), QStringLiteral("--key"), QStringLiteral("Until"), QStringLiteral("--delete")},
             [this](const QString &) { readDnd(); });
     }
+    m_dnd = silenced(m_ownDnd, m_trayDnd, m_inhibited, false);
+    Q_EMIT changed();
     readDnd();
 }
 
@@ -432,6 +452,38 @@ int SystemStatus::diskUsedPercent() const
             most = std::max(most, int(100 - disk.bytesAvailable() * 100 / disk.bytesTotal()));
     }
     return most;
+}
+
+void SystemStatus::power(const QString &action)
+{
+    if (action == QLatin1String("lock")) {
+        lock();
+        return;
+    }
+    // Plasma locks the screen on the way, if it's set to.
+    if (action == QLatin1String("sleep")) {
+        auto call = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.login1"), QStringLiteral("/org/freedesktop/login1"),
+                                                   QStringLiteral("org.freedesktop.login1.Manager"), QStringLiteral("Suspend"));
+        call << true;
+        QDBusConnection::systemBus().asyncCall(call);
+        return;
+    }
+    const bool ask = action == QLatin1String("ask");
+    const QString method = ask ? QStringLiteral("promptShutDown")
+                         : action == QLatin1String("shutdown") ? QStringLiteral("logoutAndShutdown")
+                         : action == QLatin1String("reboot")   ? QStringLiteral("logoutAndReboot")
+                         : action == QLatin1String("logout")   ? QStringLiteral("logout")
+                                                               : QString();
+    if (method.isEmpty())
+        return;
+    const QString service = ask ? QStringLiteral("org.kde.LogoutPrompt") : QStringLiteral("org.kde.Shutdown");
+    const QString path = ask ? QStringLiteral("/LogoutPrompt") : QStringLiteral("/Shutdown");
+    QDBusConnection::sessionBus().asyncCall(QDBusMessage::createMethodCall(service, path, service, method));
+}
+
+void SystemStatus::openSettings(const QString &module)
+{
+    QProcess::startDetached(QStringLiteral("systemsettings"), {module});
 }
 
 void SystemStatus::openDiskUsage()

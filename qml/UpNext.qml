@@ -15,8 +15,18 @@ Column {
     // A day picked on the month calendar: its events instead of what's next. null for up next.
     property var day: null
     property var now: () => new Date()
-    // A picked day shows this many events, then "+N more".
+    // The height there is to fill: as many events as fit, then "+N more". At least one always shows.
+    property real room: 1000
+    readonly property real rowHeight: 35 + spacing
+    readonly property real head: heading.implicitHeight + spacing
+    readonly property real least: head + rowHeight + more.implicitHeight
+    readonly property int fits: {
+        const all = Math.floor((room - head + spacing) / rowHeight)
+        return Math.max(1, all >= events.length ? all : Math.floor((room - head - more.implicitHeight) / rowHeight))
+    }
+    // A picked day shows at most this many.
     property int dayLimit: 4
+    readonly property int limit: day ? Math.min(dayLimit, fits) : fits
     signal linkRequested(string url)
     signal dayCleared()
 
@@ -32,7 +42,7 @@ Column {
         target: up.holidays
         function onChanged() { up.load() }
     }
-    readonly property var shown: day ? events.slice(0, dayLimit) : events
+    readonly property var shown: events.slice(0, limit)
 
     onCalendarChanged: load()
     onDayChanged: load()
@@ -118,9 +128,10 @@ Column {
     }
 
     Text {
+        id: more
         objectName: "upNextMore"
-        visible: up.day !== null && up.events.length > up.dayLimit
-        text: "+" + (up.events.length - up.dayLimit) + " more"
+        visible: up.events.length > up.limit
+        text: "+" + (up.events.length - up.limit) + " more"
         color: palette.placeholderText
         font.pixelSize: 12
     }

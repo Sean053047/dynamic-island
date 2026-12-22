@@ -39,24 +39,29 @@ TestCase {
         compare(L.toList(p.fullScreen.urgent), [])
     }
 
-    function test_prayer_defaults_off() {
-        const p = createTemporaryObject(prefsComp, tc, { location: tc.file + "-prayer" })
-        compare(p.prayer.enabled, false)
-        compare(p.prayer.adzan, false)
-        compare(p.prayer.method, "auto")
-        compare(L.toList(p.prayer.adjust).map(Number), [0, 0, 0, 0, 0])
-        compare(p.prayer.lastPlace, "")
-        verify(p.fullScreen.prayer)
-        compare(p.weather.country, "")
+    function test_layout_is_saved_and_reset() {
+        const file = tc.file + "-layout"
+        const p = createTemporaryObject(prefsComp, tc, { location: file })
+        compare(L.toList(p.layout.tabs), [])
+        p.layout.tabs = ["music", "home"]
+        p.layout.home = ["music", "|", "clock", "|"]
+        // Settings writes to the file after a short delay.
+        wait(700)
+        const again = createTemporaryObject(prefsComp, tc, { location: file })
+        compare(L.toList(again.layout.tabs), ["music", "home"])
+        compare(L.toList(again.layout.home), ["music", "|", "clock", "|"])
+        p.reset()
+        compare(L.toList(p.layout.tabs), [])
+        compare(L.toList(p.layout.home), [])
     }
 
-    function test_reset_keeps_last_place() {
-        const p = createTemporaryObject(prefsComp, tc, { location: tc.file + "-prayer-reset" })
-        p.prayer.enabled = true
-        p.prayer.lastPlace = '{"lat":1,"lon":2,"country":"ID"}'
+    function test_reset_keeps_last_country() {
+        const p = createTemporaryObject(prefsComp, tc, { location: tc.file + "-country-reset" })
+        compare(p.weather.country, "")
+        compare(p.weather.lastCountry, "")
+        p.weather.lastCountry = "TW"
         p.reset()
-        compare(p.prayer.enabled, false)
-        compare(p.prayer.lastPlace, '{"lat":1,"lon":2,"country":"ID"}')
+        compare(p.weather.lastCountry, "TW")
     }
 
     function test_reset_keeps_calendars() {

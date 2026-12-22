@@ -30,9 +30,18 @@ Item {
         editor.text = readNote(id)
     }
     function createNote() {
+        startBlank()
+        editor.forceActiveFocus()
+    }
+    // An empty note to write in, without taking the keyboard: that would trap the keys that switch tabs.
+    function startBlank() {
         flush()
         currentId = newId()
         editor.text = ""
+    }
+    readonly property Item textBox: editor
+    function startTyping() {
+        editor.cursorPosition = editor.length
         editor.forceActiveFocus()
     }
 
@@ -43,10 +52,10 @@ Item {
         const next = notes.find(n => n.id !== id)
         if (text.trim() !== "")
             deleteRequested(id, text)
-        next ? open(next.id) : createNote()
+        next ? open(next.id) : startBlank()
     }
 
-    Component.onCompleted: notes.length ? open(notes[0].id) : createNote()
+    Component.onCompleted: notes.length ? open(notes[0].id) : startBlank()
     Component.onDestruction: flush()
 
     Timer {
@@ -163,6 +172,8 @@ Item {
                 font.pixelSize: 14
                 background: null
                 onTextChanged: if (activeFocus) saveTimer.restart()
+                // Back to the panel's keys; Esc again closes it.
+                Keys.onEscapePressed: tab.forceActiveFocus()
             }
         }
 

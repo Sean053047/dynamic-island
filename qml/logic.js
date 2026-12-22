@@ -350,6 +350,28 @@ function mutedAfter(volume, wasMuted, raised) {
     return raised ? false : wasMuted
 }
 
+// The sound streams of a music player among the apps playing sound, matched by name: a player's
+// desktop file ("google-chrome") and name ("Chrome") against the stream's app and program names.
+function playerStreams(player, apps) {
+    if (!player)
+        return []
+    const plain = x => String(x || "").split("/").pop().toLowerCase().replace(/[^a-z0-9\u0080-\uffff]/g, "")
+    // "org.videolan.VLC" is known by its last part.
+    const mine = [String(player.desktopEntry || "").split(".").pop(), player.identity].map(plain).filter(x => x)
+    const same = (a, b) => a === b || Math.min(a.length, b.length) >= 5 && (a.includes(b) || b.includes(a))
+    return (apps || []).filter(s => {
+        const props = s.properties || {}, client = s.client || {}, clientProps = client.properties || {}
+        const its = [client.name, props["application.name"], props["application.process.binary"], clientProps["application.process.binary"],
+                     props["application.icon_name"]].map(plain).filter(x => x)
+        return its.some(a => mine.some(b => same(a, b)))
+    })
+}
+
+// Browsers show a volume to media controls but ignore changes to it.
+function ignoresVolume(player) {
+    return /\b(chrome|chromium|brave|edge|vivaldi|opera|firefox|librewolf|zen|browser)\b/i.test((player && (player.desktopEntry || "") + " " + (player.identity || "")) || "")
+}
+
 function wheelSteps(accum, delta) {
     const total = accum + delta
     const steps = total > 0 ? Math.floor(total / 120) : Math.ceil(total / 120)
@@ -384,6 +406,111 @@ function toList(value) {
     return typeof value === "string" ? [value] : Array.from(value)
 }
 
+// The panel's tabs, quick buttons and Home cards in their default order. "divider" is the thin line
+// between the tabs; "|" starts Home's next column.
+var TAB_KEYS = ["home", "music", "timer", "mixer", "notifications", "divider", "todo", "devices", "system", "clipboard", "notes", "shelf", "links", "color"]
+var TAB_NAMES = {
+    home: "Home", music: "Music", timer: "Timer", mixer: "Sound Mixer", notifications: "Notifications",
+    todo: "To-Do", devices: "Devices", system: "System", clipboard: "Clipboard", notes: "Notes", shelf: "Shelf",
+    links: "Quick links", color: "Colour picker"
+}
+var BUTTON_KEYS = ["battery", "device", "volume", "wifi", "bluetooth", "dnd", "awake", "screenshot", "lock"]
+var HOME_KEYS = ["music", "calendar", "|", "weather", "upnext", "|", "clock", "notifications"]
+// The width each Home card likes best, for a panel of 824.
+var HOME_WIDTHS = { music: 300, calendar: 300, weather: 272, upnext: 272, clock: 200, notifications: 200 }
+
+// The user's order without keys there no longer are; keys it lacks (new in an update) go after the
+// one they follow by default.
+function orderKeys(saved, defaults) {
+    const out = toList(saved).filter((k, i, all) => defaults.includes(k) && all.indexOf(k) === i)
+    defaults.forEach((k, i) => {
+        if (out.includes(k))
+            return
+        let at = 0
+        for (let j = i - 1; j >= 0 && at === 0; --j)
+            at = out.indexOf(defaults[j]) + 1
+        out.splice(at, 0, k)
+    })
+    return out
+}
+
+// The tabs to show, in the user's order, without the divider. saving: notifications are being saved,
+// without which their tab has nothing to show. Never none: Home is there if nothing else is.
+function shownTabs(order, hidden, saving) {
+    const off = toList(hidden)
+    const out = orderKeys(order, TAB_KEYS).filter(k => k !== "divider" && !off.includes(k) && (k !== "notifications" || saving))
+    return out.length ? out : ["home"]
+}
+
+// Whether the divider still has a tab on both sides of it.
+function dividesTabs(order, shown) {
+    const keys = orderKeys(order, TAB_KEYS), at = keys.indexOf("divider")
+    return keys.slice(0, at).some(k => shown.includes(k)) && keys.slice(at).some(k => shown.includes(k))
+}
+
+// order with key moved right before or after other.
+function moveBeside(order, key, other, after) {
+    const out = order.filter(k => k !== key)
+    out.splice(out.indexOf(other) + (after ? 1 : 0), 0, key)
+    return out
+}
+
+// The order while key is dragged with its left edge at left. slots: the ones showing, in order, with
+// their places [{ key, x, w }]. It passes a neighbour once its edge is over that one's middle.
+function dragOrder(order, slots, key, left) {
+    const at = slots.findIndex(s => s.key === key)
+    if (at < 0)
+        return order
+    const mid = s => s.x + s.w / 2
+    for (let i = slots.length - 1; i > at; --i)
+        if (left + slots[at].w > mid(slots[i]))
+            return moveBeside(order, key, slots[i].key, true)
+    for (let i = 0; i < at; ++i)
+        if (left < mid(slots[i]))
+            return moveBeside(order, key, slots[i].key, false)
+    return order
+}
+
+// Home's three columns of card keys, from the saved list ("|" between columns). Anything but every
+// card once gives the default.
+function homeColumns(saved) {
+    const split = list => {
+        const cols = [[]]
+        for (const k of list)
+            k === "|" ? cols.push([]) : cols[cols.length - 1].push(k)
+        return cols
+    }
+    const cols = split(toList(saved))
+    const cards = HOME_KEYS.filter(k => k !== "|").sort().join()
+    return cols.length === 3 && [].concat(...cols).sort().join() === cards ? cols : split(HOME_KEYS)
+}
+
+function homeList(columns) {
+    return columns.reduce((all, col, i) => all.concat(i ? ["|"] : [], col), [])
+}
+
+// The columns with key taken out and put at place `at` of column col.
+function homeMove(columns, key, col, at) {
+    const out = columns.map(c => c.filter(k => k !== key))
+    out[col].splice(at, 0, key)
+    return out
+}
+
+// Column widths for a panel this wide, gaps between them taken off. A column is as wide as its widest
+// card likes; what's too much comes off what is over 200, what's left goes to all alike. An empty
+// column takes emptyWidth, and no gap when that is 0.
+function homeWidths(columns, total, gap, emptyWidth) {
+    const wants = columns.map(c => c.reduce((w, k) => Math.max(w, HOME_WIDTHS[k]), 0))
+    const used = wants.filter(w => w > 0).length
+    const empty = columns.length - used
+    const room = total - gap * ((emptyWidth > 0 ? columns.length : used) - 1) - empty * emptyWidth
+    const sum = wants.reduce((a, b) => a + b, 0)
+    const over = sum - 200 * used
+    return wants.map(w => w === 0 ? emptyWidth
+        : sum > room && over > 0 ? 200 + (w - 200) * Math.max(0, room - 200 * used) / over
+        : w + (room - sum) / used)
+}
+
 // What the idle pill shows, most urgent first: an event starting within 30 minutes,
 // low battery, then the time and weather the user chose, plus the pending update count when there is one.
 function idleGlance(o) {
@@ -409,106 +536,6 @@ function idleGlance(o) {
     const time = clockTime(o.now, o.hour12)
     const updates = o.show.updates && o.updates > 0 ? o.updates : 0
     return { kind: "clock", time: time, showTime: showTime, showWeather: showWeather, showBattery: showBattery, updates: updates }
-}
-
-// Prayer methods: the sun's angle below the horizon for Subuh and Isya, and the minutes each
-// authority adds as a safety margin. Umm al-Qura puts Isya a fixed 90 minutes after Maghrib.
-var PRAYER_METHODS = {
-    kemenag: { name: "Kemenag (Indonesia)", fajr: 20, isha: 18, margins: [2, 3, 2, 3, 2], localNames: true },
-    jakim: { name: "JAKIM (Malaysia)", fajr: 20, isha: 18, margins: [2, 2, 2, 2, 2], localNames: true },
-    muis: { name: "MUIS (Singapore)", fajr: 20, isha: 18, margins: [2, 2, 2, 2, 2], localNames: true },
-    mwl: { name: "Muslim World League", fajr: 18, isha: 17, margins: [0, 0, 0, 0, 0], localNames: false },
-    umm: { name: "Umm al-Qura", fajr: 18.5, ishaMinutes: 90, margins: [0, 0, 0, 0, 0], localNames: false },
-    egypt: { name: "Egyptian", fajr: 19.5, isha: 17.5, margins: [0, 0, 0, 0, 0], localNames: false },
-    isna: { name: "ISNA", fajr: 15, isha: 15, margins: [0, 0, 0, 0, 0], localNames: false },
-    karachi: { name: "Karachi", fajr: 18, isha: 18, margins: [0, 0, 0, 0, 0], localNames: false }
-}
-var PRAYER_KEYS = ["subuh", "dzuhur", "ashar", "maghrib", "isya"]
-var PRAYER_LOCAL_NAMES = ["Subuh", "Dzuhur", "Ashar", "Maghrib", "Isya"]
-var PRAYER_NAMES = ["Fajr", "Dhuhr", "Asr", "Maghrib", "Isha"]
-var PRAYER_COUNTRIES = { ID: "kemenag", MY: "jakim", SG: "muis", SA: "umm", EG: "egypt", PK: "karachi", US: "isna", CA: "isna" }
-
-function prayerMethodFor(countryCode) {
-    return PRAYER_COUNTRIES[String(countryCode || "").toUpperCase()] || "mwl"
-}
-
-function rad(d) { return d * Math.PI / 180 }
-function deg(r) { return r * 180 / Math.PI }
-
-// The sun's declination and the equation of time at Julian day jd (PrayTimes.org's formulas).
-function sunAt(jd) {
-    const D = jd - 2451545
-    const g = (357.529 + 0.98560028 * D) % 360
-    const q = (280.459 + 0.98564736 * D) % 360
-    const lng = (q + 1.915 * Math.sin(rad(g)) + 0.020 * Math.sin(rad(2 * g))) % 360
-    const e = 23.439 - 0.00000036 * D
-    let ra = deg(Math.atan2(Math.cos(rad(e)) * Math.sin(rad(lng)), Math.cos(rad(lng)))) / 15
-    ra = ((ra % 24) + 24) % 24
-    let eqt = q / 15 - ra
-    eqt -= 24 * Math.round(eqt / 24)
-    return { decl: deg(Math.asin(Math.sin(rad(e)) * Math.sin(rad(lng)))), eqt: eqt }
-}
-
-// The five prayers on the local day starting at dayMs (local midnight, epoch ms), at lat/lon,
-// tzMinutes ahead of UTC. adjust: the user's minutes per prayer. Times round up to the minute.
-function prayerTimes(dayMs, lat, lon, tzMinutes, methodKey, adjust) {
-    if (isNaN(lat) || isNaN(lon) || (lat === 0 && lon === 0))
-        return []
-    const method = PRAYER_METHODS[methodKey] || PRAYER_METHODS.mwl
-    const local = new Date(dayMs + tzMinutes * 60000)
-    const y = local.getUTCFullYear(), m = local.getUTCMonth() + 1, d = local.getUTCDate()
-    const jd = 367 * y - Math.floor(7 * (y + Math.floor((m + 9) / 12)) / 4) + Math.floor(275 * m / 9) + d + 1721013.5 - lon / 360
-    function hourAngle(altitude, guess) {
-        const s = sunAt(jd + guess / 24)
-        return deg(Math.acos((-Math.sin(rad(altitude)) - Math.sin(rad(s.decl)) * Math.sin(rad(lat)))
-                             / (Math.cos(rad(s.decl)) * Math.cos(rad(lat))))) / 15
-    }
-    function asrAngle(guess) {
-        const s = sunAt(jd + guess / 24)
-        return -deg(Math.atan(1 / (1 + Math.tan(rad(Math.abs(lat - s.decl))))))
-    }
-    const noon = 12 - sunAt(jd + 0.5).eqt
-    const maghrib = noon + hourAngle(0.833, 18)
-    const hours = [noon - hourAngle(method.fajr, 5), noon, noon + hourAngle(asrAngle(15), 15), maghrib,
-                   method.ishaMinutes ? maghrib + method.ishaMinutes / 60 : noon + hourAngle(method.isha, 20)]
-    const names = method.localNames ? PRAYER_LOCAL_NAMES : PRAYER_NAMES
-    const shift = tzMinutes / 60 - lon / 15
-    return hours.map((h, i) => {
-        const mins = Math.ceil(Math.round((h + shift) * 60 * 1000) / 1000 + method.margins[i] + (Number(adjust && adjust[i]) || 0))
-        return { key: PRAYER_KEYS[i], name: names[i], ms: dayMs + mins * 60000 }
-    }).filter(p => !isNaN(p.ms)) // Far from the equator in summer the sun may never reach the Subuh or Isya angle.
-}
-
-function dayKeyOf(ms) {
-    const d = new Date(ms)
-    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0")
-}
-
-// The prayer whose minute is now, unless already alerted (fired holds dayKeyOf(ms) + key).
-// Only within its first minute, so a laptop waking up later doesn't get a stale alert.
-function prayerDue(times, nowMs, fired) {
-    return times.find(p => p.ms <= nowMs && nowMs < p.ms + 60000 && !fired.includes(dayKeyOf(p.ms) + p.key)) || null
-}
-
-// A short reminder at 30, 25, ... 5 minutes before prayer p, each step once (fired holds the ids).
-function prayerReminder(p, nowMs, fired) {
-    if (!p)
-        return null
-    const mins = Math.ceil((p.ms - nowMs) / 60000)
-    if (mins < 5 || mins > 30 || mins % 5 !== 0)
-        return null
-    const id = dayKeyOf(p.ms) + p.key + "-" + mins
-    return fired.includes(id) ? null : { id: id, minutes: mins, name: p.name }
-}
-
-// The user's recording for this prayer: Subuh has its own when one is chosen, "" for the built-in one.
-function adzanFor(key, file, subuhFile) {
-    return key === "subuh" && subuhFile ? subuhFile : file
-}
-
-// The first prayer still ahead at nowMs, looking into tomorrow after the last one.
-function nextPrayer(today, tomorrow, nowMs) {
-    return today.concat(tomorrow).find(p => p.ms > nowMs) || null
 }
 
 // "Ryzen HD Audio Controller Speaker" → "Speaker": the port name when the device name ends with it.
@@ -578,7 +605,7 @@ function clipRows(items, query, kind) {
 // The pill's size while it shows an alert.
 // The first-run tour, one card per step.
 var TOUR = [
-    { icon: "input-keyboard", title: "Open the panel", body: "Click the island, or press Meta+Shift+N from anywhere (Meta+N just shows it for a moment). Esc or Meta+Shift+N closes it." },
+    { icon: "input-keyboard", title: "Open the panel", body: "Click the island, or press Meta+Ctrl+N from anywhere (Meta+N just shows it for a moment). Esc or Meta+Ctrl+N closes it." },
     { icon: "input-touchpad", title: "Gestures on the pill", body: "Swipe sideways to switch turns; scroll for volume. Middle-click plays or pauses." },
     { icon: "configure", title: "Quick menu and settings", body: "Right-click for timers, do not disturb or hiding. The gear in the panel opens Settings." }
 ]
@@ -879,89 +906,6 @@ function parseTtml(ttml) {
     return out.sort((x, y) => x.ms - y.ms)
 }
 
-// --- Lyrics motion, the numbers from Spotifry's lyrics page (LyricsMotion.kt) ---
-
-// A line starts growing FOCUS_LEAD_MS before it's sung and takes FOCUS_MS to get there.
-var LYRIC_FOCUS_LEAD_MS = 240
-var LYRIC_FOCUS_MS = 500
-// The page waits this long after a line starts, then moves in a chain: each lower line
-// LYRIC_STAGGER_MS after the one above, at most LYRIC_CHAIN_LINES deep, over LYRIC_TRAVEL_MS.
-var LYRIC_SCROLL_DELAY_MS = 100
-var LYRIC_TRAVEL_MS = 860
-var LYRIC_STAGGER_MS = 95
-var LYRIC_CHAIN_LINES = 6
-
-function smooth01(x) {
-    const t = Math.max(0, Math.min(1, x))
-    return t * t * (3 - 2 * t)
-}
-
-// Where the focus is, in lines: -1 before the first, then easing to 0, 1, 2… as each line's turn
-// comes, so it never jumps and the next line has grown a little by the time it's sung.
-function lyricFocus(lines, ms) {
-    let c = -1
-    for (const l of lines || []) {
-        if (l.ms - LYRIC_FOCUS_LEAD_MS >= ms)
-            break
-        c += smooth01((ms - (l.ms - LYRIC_FOCUS_LEAD_MS)) / LYRIC_FOCUS_MS)
-    }
-    return c
-}
-
-// How far through a word the song is: 0 before it, 1 at its end.
-function wordSweep(ms, w) {
-    if (ms < w.ms)
-        return 0
-    return w.end <= w.ms ? 1 : Math.min(1, (ms - w.ms) / (w.end - w.ms))
-}
-
-// 0..1: a word lifts as it's sung, stays up and settles 500 ms after it ends.
-function wordRise(ms, w) {
-    if (ms < w.ms)
-        return 0
-    return smooth01((ms - w.ms) / 250) * (1 - smooth01((ms - Math.max(w.end, w.ms)) / 500))
-}
-
-// A line without word times lights as a whole over 300 ms.
-function lineLight(ms, line) {
-    return smooth01((ms - line.ms) / 300)
-}
-
-function lyricTable(d, xs, ys) {
-    if (d <= xs[0])
-        return ys[0]
-    for (let k = 1; k < xs.length; ++k)
-        if (d <= xs[k])
-            return ys[k - 1] + (ys[k] - ys[k - 1]) * (d - xs[k - 1]) / (xs[k] - xs[k - 1])
-    return ys[ys.length - 1]
-}
-
-// Opacity of words not yet sung, d lines from the focus (negative: behind it). Lower than
-// Spotifry's, which sits on a coloured page: on the island's dark panel its values hid the sweep.
-function unlitAlpha(d) {
-    return d >= 0 ? lyricTable(d, [0, 1, 2, 3, 4], [0.45, 0.40, 0.34, 0.28, 0.24])
-                  : lyricTable(d, [-3, -2, -1, 0], [0.24, 0.28, 0.34, 0.45])
-}
-// Opacity of sung words: full on the focus line, dimming as it falls behind.
-function litAlpha(d) {
-    return d >= 0 ? 1 : lyricTable(d, [-3, -2, -1, 0], [0.24, 0.28, 0.40, 1])
-}
-// The focus line is 10% bigger, easing back as the focus moves on.
-function focusScale(d) {
-    return 1 + 0.1 * (1 - Math.min(1, Math.abs(d)))
-}
-
-// How long line i waits before moving when the page goes from line prev to now.
-function chainDelayMs(i, prev, now) {
-    const behind = now >= prev ? i - prev : prev - i
-    return Math.max(0, Math.min(LYRIC_CHAIN_LINES, behind)) * LYRIC_STAGGER_MS
-}
-// A move of one to three lines chains; the first one, a seek or a skip just jumps.
-function lyricChains(prev, now) {
-    const n = Math.abs(now - prev)
-    return prev >= 0 && n >= 1 && n <= 3
-}
-
 // Index of the line being sung at ms: the last one that has started, or -1 before the first.
 function lyricLine(lines, ms) {
     let lo = 0, hi = lines.length - 1, found = -1
@@ -1004,7 +948,7 @@ function alertSize(kind, barHeight, radius, a) {
 }
 
 // Whether an alert may come in front of a full-screen app.
-// f: { levels, jobs, privacy, devices, power, prayer, allNotifications, urgent: [keys] }
+// f: { levels, jobs, privacy, devices, power, allNotifications, urgent: [keys] }
 function fullScreenAllowed(a, f) {
     switch (a.kind) {
     case "volume":
@@ -1015,8 +959,6 @@ function fullScreenAllowed(a, f) {
     case "privacy": return !!f.privacy
     case "device": return !!f.devices
     case "power": return !!f.power
-    case "prayer":
-    case "prayerSoon": return !!f.prayer
     case "notification": return !!f.allNotifications || a.urgency === 2 || toList(f.urgent).includes(notifKey(a))
     default: return true
     }
@@ -1327,4 +1269,211 @@ function rememberApp(apps, n) {
     if (kind === "others" || apps.some(a => a.key === key))
         return apps
     return apps.concat([{ key: key, name: n.app, icon: n.icon, kind: kind }])
+}
+
+// The panel's keyboard cursor: which of `rects` ({ x, y, width, height }) comes next from `from` in
+// a direction ("left", "right", "up", "down"), or -1. Up and down keep to what's roughly above or
+// below: at most maxSide to the side (120 unless given).
+function keyNext(from, rects, dir, maxSide) {
+    const vertical = dir === "up" || dir === "down"
+    const sign = dir === "down" || dir === "right" ? 1 : -1
+    const main = r => vertical ? [r.y, r.y + r.height] : [r.x, r.x + r.width]
+    const cross = r => vertical ? [r.x, r.x + r.width] : [r.y, r.y + r.height]
+    const mid = s => (s[0] + s[1]) / 2
+    const within = (a, b) => a.x >= b.x - 1 && a.y >= b.y - 1 && a.x + a.width <= b.x + b.width + 1 && a.y + a.height <= b.y + b.height + 1
+    const fm = main(from), fc = cross(from)
+    let best = -1, bestScore = Infinity
+    rects.forEach((r, i) => {
+        const m = main(r), c = cross(r)
+        if (sign * (mid(m) - mid(fm)) <= 2)
+            return
+        const gap = sign > 0 ? m[0] - fm[1] : fm[0] - m[1]
+        // Overlapping more than half isn't "next", except a button inside a row, or that row from its button.
+        const nested = !vertical && (within(r, from) || within(from, r))
+        if (!nested && gap < -Math.min(m[1] - m[0], fm[1] - fm[0]) / 2)
+            return
+        const side = Math.max(0, c[0] - fc[1], fc[0] - c[1])
+        if (vertical && side > (maxSide === undefined ? 120 : maxSide))
+            return
+        const score = Math.max(0, gap) + 2 * side + 0.1 * Math.abs(mid(c) - mid(fc))
+        if (score < bestScore) {
+            bestScore = score
+            best = i
+        }
+    })
+    return best
+}
+
+// The connected wireless devices with their battery, whichever way it's read, as
+// [{ id, name, kind, icon, battery (-1 unknown), charging, bluetooth, pods }]. bt: BluetoothWatcher.devices;
+// podsState: PodsLink.state for the AirPods among them; bolt: LogitechReceiver.devices.
+function deviceList(bt, podsState, bolt, podsSettings) {
+    const known = podsState && podsState.left ? podsState : null
+    // Only the first pair is asked (see Main.qml). By place: a list from C++ gives a new copy each time.
+    const asked = (bt || []).findIndex(d => d.pods)
+    const out = (bt || []).map((d, i) => {
+        const pods = i === asked ? known : null
+        const own = pods ? podsBattery(pods) : { battery: d.battery, charging: false }
+        return { id: d.path, name: d.name, kind: d.pods ? "pods" : "bluetooth", icon: d.icon || "bluetooth", battery: own.battery,
+                 charging: own.charging, bluetooth: true, pods: pods, settings: pods ? podsSettings || {} : {} }
+    })
+    return out.concat((bolt || []).map(d => ({ id: d.id, name: d.name, kind: d.kind, battery: d.battery, charging: d.charging, bluetooth: false, pods: null,
+        model: d.model || "", settings: { dpi: d.dpi || 0, dpis: d.dpis || [], buttons: d.buttons || [] },
+        icon: d.kind === "keyboard" ? "input-keyboard" : d.kind === "touchpad" ? "input-touchpad" : "input-mouse" })))
+}
+
+// What a mouse button can do, by Logitech's number for the button that does it.
+var MOUSE_BUTTONS = { 80: "Left click", 81: "Right click", 82: "Middle click", 83: "Back", 86: "Forward", 91: "Scroll left", 93: "Scroll right",
+                      195: "Gesture button", 196: "Wheel mode", 237: "Pointer speed", 253: "Pointer speed" }
+
+// The rows of settings for a device: only what it says it has. type: "switch" (1 on, 2 off), "few" or
+// "many" choices, or "slider". off: it does nothing right now.
+function deviceSettings(d) {
+    if (!d || !d.settings)
+        return []
+    const s = d.settings, rows = []
+    const add = (key, label, type, more) => { if (s[key] !== undefined) rows.push(Object.assign({ key: key, label: label, type: type, value: s[key] }, more)) }
+    const named = (...names) => names.map((n, i) => ({ value: i, label: n }))
+    if (d.kind === "pods") {
+        add("noise", "Noise control", "few", { choices: [{ value: 1, label: "Off" }, { value: 3, label: "Transparency" }, { value: 4, label: "Adaptive" }, { value: 2, label: "Noise cancelling" }] })
+        add("adaptive", "Adaptive strength", "slider", { least: 0, most: 100, step: 5, unit: "%", off: s.noise !== 4 })
+        add("talk", "Conversation awareness", "switch")
+        add("autoVolume", "Personalized volume", "switch")
+        add("oneBud", "Noise cancelling with one AirPod", "switch")
+        add("sleep", "Pause when falling asleep", "switch")
+        add("tone", "Tone volume", "slider", { least: 0, most: 100, step: 5, unit: "%" })
+        add("pressSpeed", "Press speed", "few", { choices: named("Default", "Slower", "Slowest") })
+        add("holdTime", "Press and hold time", "few", { choices: named("Default", "Slower", "Slowest") })
+        return rows
+    }
+    const dpis = Array.from(s.dpis || [])
+    if (dpis.length > 1 && s.dpi > 0)
+        rows.push({ key: "dpi", label: "Pointer speed", type: "slider", value: s.dpi, least: dpis[0], most: dpis[dpis.length - 1], values: dpis, unit: " dpi" })
+    const name = id => MOUSE_BUTTONS[id] || "Button " + id
+    for (const b of Array.from(s.buttons || []))
+        rows.push({ key: "button:" + b.id, label: b.id === 253 ? "Button behind the wheel" : b.id === 82 ? "Wheel button" : name(b.id) + " button", type: "many", value: b.to,
+                    choices: Array.from(b.choices).map(c => ({ value: c, label: name(c) })) })
+    return rows
+}
+
+// The value of a slider row at 0 to 1: one the device can take.
+function stepped(row, v) {
+    const at = row.least + v * (row.most - row.least)
+    if (row.values)
+        return row.values.reduce((a, b) => Math.abs(b - at) < Math.abs(a - at) ? b : a)
+    return Math.max(row.least, Math.min(row.most, Math.round(at / row.step) * row.step))
+}
+
+// Settings a mouse forgets when it's switched off, kept as JSON: { model: { key: value } }.
+function savedMice(text) {
+    try {
+        const all = JSON.parse(text || "{}")
+        return all && typeof all === "object" && !Array.isArray(all) ? all : {}
+    } catch (e) {
+        return {}
+    }
+}
+function saveMouse(text, model, key, value) {
+    const all = savedMice(text)
+    all[model] = Object.assign({}, all[model], { [key]: value })
+    return JSON.stringify(all)
+}
+
+// Headphones in one piece (AirPods Max) report one battery instead of two sides.
+function podsSingle(pods) { return !!pods && pods.single.level >= 0 }
+
+// One number for AirPods: the emptier side of those in use, or of both once they're in the case.
+function podsBattery(pods) {
+    if (podsSingle(pods))
+        return { battery: pods.single.level, charging: pods.single.charging }
+    const live = ["left", "right"].filter(s => pods[s].live)
+    const used = live.filter(s => pods[s + "At"] !== "case")
+    const parts = (used.length ? used : live).map(s => pods[s])
+    if (!parts.length)
+        return { battery: -1, charging: false }
+    const low = parts.reduce((a, b) => b.level < a.level ? b : a)
+    return { battery: low.level, charging: low.charging }
+}
+
+// Where a side is: "ear", "out", "case" or "gone" (not connected). "box" is the case itself.
+function podPlace(pods, side) {
+    if (!pods || side === "box")
+        return pods && pods.box.live ? "box" : "gone"
+    if (!pods[side].live)
+        return pods[side + "At"] === "case" ? "case" : "gone"
+    return pods[side + "At"] || "out"
+}
+
+// Where both sides are, in one line.
+function podsWord(pods) {
+    const words = { ear: "in ear", out: "out of ear", "case": "in case", gone: "not connected" }
+    const left = podPlace(pods, "left"), right = podPlace(pods, "right")
+    return left === right ? (left === "gone" ? "Not connected" : "Both " + words[left]) : "Left " + words[left] + " · right " + words[right]
+}
+
+// The lid isn't reported. Shutting it cuts off the earbuds inside, so while one of them (or the case)
+// still answers it's open. The case alone says too little: it answers a while after they're put in.
+function podsLidOpen(pods) {
+    return !!pods && (pods.box.live || ["left", "right"].some(s => pods[s].live && podPlace(pods, s) === "case"))
+}
+
+// The sides the small icon shows: those out of the case; stored once neither is.
+function podsSides(pods) {
+    const used = s => ["ear", "out"].includes(podPlace(pods, s))
+    const left = used("left"), right = used("right")
+    return { left: left, right: right, stored: !left && !right }
+}
+
+function deviceIcon(d) { return d.icon.endsWith("-symbolic") ? d.icon : d.icon + "-symbolic" }
+
+function deviceStatus(d) {
+    if (d.battery < 0)
+        return d.kind === "pods" ? "Asking for the battery…" : "Doesn't share its battery"
+    return d.charging ? "Charging" : "Connected"
+}
+
+function levelColor(level, normal) { return level >= 0 && level <= 15 ? "#ff6b6b" : normal }
+
+function shorten(text, most) { return text.length > most ? text.slice(0, most - 1).trim() + "…" : text }
+
+// Up to 3 beside each other, then in rows.
+function deviceGrid(n) {
+    const columns = n <= 3 ? Math.max(1, n) : n === 4 ? 2 : Math.min(4, Math.ceil(n / 2))
+    return { columns: columns, rows: Math.max(1, Math.ceil(n / columns)) }
+}
+
+// The device the quick button shows: the picked one while it's connected, else the first with a battery.
+function mainDevice(devices, id) {
+    return devices.find(d => d.id === id) || devices.find(d => d.battery >= 0) || devices[0] || null
+}
+
+// The percentages to warn at, highest first, from the config or what was typed ("10, 5").
+function lowLevels(value) {
+    const all = toList(value).join(",").split(/[^0-9]+/).filter(t => t !== "").map(Number).filter(n => n >= 1 && n <= 99)
+    return all.filter((n, i) => all.indexOf(n) === i).sort((a, b) => b - a)
+}
+
+// Which batteries just reached a level to warn at. told: { key: the lowest level already told }, kept
+// between calls: each level is told once until the battery is charged. Each AirPod counts by itself.
+function lowDevices(devices, levels, told) {
+    const next = Object.assign({}, told), alerts = []
+    for (const d of devices) {
+        const parts = d.pods && !podsSingle(d.pods)
+            ? ["left", "right"].filter(s => d.pods[s].live).map(s => ({ key: d.id + "#" + s, name: d.name + " · " + s, battery: d.pods[s].level, charging: d.pods[s].charging }))
+            : d.battery >= 0 ? [{ key: d.id, name: d.name, battery: d.battery, charging: d.charging }] : []
+        for (const p of parts) {
+            // A few percent above, so a level going back and forth isn't told twice.
+            if (p.charging || !levels.length || p.battery > levels[0] + 5) {
+                delete next[p.key]
+                continue
+            }
+            const reached = levels.filter(l => p.battery <= l)
+            const lowest = reached[reached.length - 1]
+            if (reached.length && !(next[p.key] <= lowest)) {
+                next[p.key] = lowest
+                alerts.push({ name: p.name, icon: d.icon, battery: p.battery })
+            }
+        }
+    }
+    return { told: next, alerts: alerts }
 }

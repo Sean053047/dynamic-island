@@ -8,6 +8,7 @@
 #include "notificationwatcher.h"
 #include "plasmasettings.h"
 #include "updateswatcher.h"
+#include "wifinetworks.h"
 
 #include <QDir>
 #include <QSignalSpy>
@@ -271,6 +272,66 @@ private Q_SLOTS:
         QVERIFY(!list.at(1).toMap().contains(QStringLiteral("connected")));
     }
 
+    void pairedDevicesConnectedFirst()
+    {
+        const auto dev = [](const QString &name, bool paired, bool connected) {
+            return BluezInterfaces{{QStringLiteral("org.bluez.Device1"),
+                                    {{QStringLiteral("Alias"), name}, {QStringLiteral("Paired"), paired}, {QStringLiteral("Connected"), connected}}}};
+        };
+        BluezObjects objects;
+        objects.insert(QDBusObjectPath(QStringLiteral("/org/bluez/hci0/dev_1")), dev(QStringLiteral("Zebra Mouse"), true, false));
+        objects.insert(QDBusObjectPath(QStringLiteral("/org/bluez/hci0/dev_2")), dev(QStringLiteral("AirPods"), true, false));
+        objects.insert(QDBusObjectPath(QStringLiteral("/org/bluez/hci0/dev_3")), dev(QStringLiteral("Speaker"), true, true));
+        objects.insert(QDBusObjectPath(QStringLiteral("/org/bluez/hci0/dev_4")), dev(QStringLiteral("Stranger's phone"), false, false));
+        const QVariantList list = BluetoothWatcher::pairedDevices(objects);
+        QCOMPARE(list.size(), 3);
+        QCOMPARE(list.at(0).toMap().value(QStringLiteral("name")).toString(), QStringLiteral("Speaker"));
+        QVERIFY(list.at(0).toMap().value(QStringLiteral("connected")).toBool());
+        QCOMPARE(list.at(1).toMap().value(QStringLiteral("name")).toString(), QStringLiteral("AirPods"));
+        QCOMPARE(list.at(2).toMap().value(QStringLiteral("path")).toString(), QStringLiteral("/org/bluez/hci0/dev_1"));
+    }
+
+    void wifiListFromNmcli()
+    {
+        // "\\:" is a ':' inside a field.
+        QCOMPARE(WifiNetworks::splitTerse(QStringLiteral("*:My\\:Net:85:WPA2")),
+                 (QStringList{QStringLiteral("*"), QStringLiteral("My:Net"), QStringLiteral("85"), QStringLiteral("WPA2")}));
+        QCOMPARE(WifiNetworks::splitTerse(QStringLiteral(" :Caf\\:e 5G:60:")),
+                 (QStringList{QStringLiteral(" "), QStringLiteral("Caf:e 5G"), QStringLiteral("60"), QString()}));
+        const QString out = QStringLiteral("*:Home:85:WPA2 WPA3\n"
+                                           " :Louisa:40:WPA2\n"
+                                           " :Louisa:57:WPA2\n"
+                                           " ::42:WPA2\n"
+                                           " :Cafe\\:Bar:30:\n");
+        const QVariantList nets = WifiNetworks::parseList(out);
+        QCOMPARE(nets.size(), 3);
+        QVariantMap byName;
+        for (const QVariant &n : nets)
+            byName.insert(n.toMap().value(QStringLiteral("ssid")).toString(), n);
+        QVERIFY(byName.value(QStringLiteral("Home")).toMap().value(QStringLiteral("active")).toBool());
+        // The strongest of a name's access points.
+        QCOMPARE(byName.value(QStringLiteral("Louisa")).toMap().value(QStringLiteral("signal")).toInt(), 57);
+        QVERIFY(!byName.value(QStringLiteral("Cafe:Bar")).toMap().value(QStringLiteral("secure")).toBool());
+
+        const QVariantList merged = WifiNetworks::merge(nets, {QStringLiteral("Cafe:Bar")});
+        QCOMPARE(merged.at(0).toMap().value(QStringLiteral("ssid")).toString(), QStringLiteral("Home"));
+        QCOMPARE(merged.at(1).toMap().value(QStringLiteral("ssid")).toString(), QStringLiteral("Cafe:Bar"));
+        QVERIFY(merged.at(1).toMap().value(QStringLiteral("saved")).toBool());
+        QCOMPARE(merged.at(2).toMap().value(QStringLiteral("ssid")).toString(), QStringLiteral("Louisa"));
+    }
+
+    void wifiKeyManagement()
+    {
+        QCOMPARE(WifiNetworks::keyMgmt(QString()), QStringLiteral("none"));
+        QCOMPARE(WifiNetworks::keyMgmt(QStringLiteral("WPA2")), QStringLiteral("wpa-psk"));
+        QCOMPARE(WifiNetworks::keyMgmt(QStringLiteral("WPA1 WPA2")), QStringLiteral("wpa-psk"));
+        QCOMPARE(WifiNetworks::keyMgmt(QStringLiteral("WPA2 WPA3")), QStringLiteral("wpa-psk"));
+        QCOMPARE(WifiNetworks::keyMgmt(QStringLiteral("WPA3")), QStringLiteral("sae"));
+        QCOMPARE(WifiNetworks::keyMgmt(QStringLiteral("WPA2 802.1X")), QString());
+        QCOMPARE(WifiNetworks::keyMgmt(QStringLiteral("WEP")), QString());
+        QVERIFY(!WifiNetworks::canJoin(QStringLiteral("WPA2 802.1X")));
+    }
+
     void blurRegionIsRounded()
     {
         const QRegion r = InputRegion::roundedRegion(QRectF(10, 0, 200, 40), 20);
@@ -295,6 +356,8 @@ private Q_SLOTS:
         {
             FullScreenWatcher w;
             w.setEnabled(true);
+            // The script loads once the event loop runs; taking over is off, so the name stays theirs.
+            QTest::qWait(100);
             QVERIFY(!w.loaded());
         }
         if (mine)

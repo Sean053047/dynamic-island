@@ -7,7 +7,8 @@ Window {
     id: root
 
     width: 900
-    height: 460
+    // Room for a Home tab rearranged into tall columns; the rest is see-through and takes no clicks.
+    height: 620
     visible: false
     color: "transparent"
     flags: Qt.FramelessWindowHint
@@ -36,7 +37,6 @@ Window {
     onInputAreaChanged: updateInputRegion()
     function updateInputRegion() {
         InputRegion.set(root, inputArea)
-        updateBlur()
     }
     function updateBlur() {
         InputRegion.setBlur(root, island.inputRect, island.blurRadius, island.blurBehind && island.translucent && island.height > 0.5)
@@ -49,16 +49,19 @@ Window {
 
     BlurSettings { id: blurSettings }
 
-    SettingsWindow {
-        id: settingsWindow
-        prefs: prefs
-        calendar: calendarSource
-        prayerPlace: prayerTimes.place
-        appConfig: AppConfig
-        blur: blurSettings
-        onTourRequested: {
-            settingsWindow.close()
-            island.startTour()
+    // Made the first time it's opened: it holds about 14 MB that most sessions never need.
+    property var settingsWindow: null
+    Component {
+        id: settingsComponent
+        SettingsWindow {
+            calendar: calendarSource
+            placeCountry: root.placeCountry
+            appConfig: AppConfig
+            blur: blurSettings
+            onTourRequested: {
+                close()
+                island.startTour()
+            }
         }
     }
 
@@ -106,9 +109,45 @@ Window {
     BluetoothWatcher {
         id: btWatcher
         onDeviceChanged: d => {
+            // AirPods' battery comes another way (PodsLink), a moment earlier.
+            const known = root.devices.find(k => k.id === d.path)
             if (prefs.show.devices && !island.open)
-                root.alert(Object.assign({ kind: "device" }, d), 4000)
+                root.alert(Object.assign({ kind: "device" }, d, d.battery < 0 && known ? { battery: known.battery } : {}), 4000)
         }
+    }
+
+    // The battery of wireless devices, from wherever each one tells it.
+    readonly property var podsDevice: btWatcher.devices.find(d => d.pods) || null
+    readonly property var devices: L.deviceList(btWatcher.devices, podsLink.state, logitech.devices, podsLink.settings)
+    PodsLink {
+        id: podsLink
+        address: prefs.devices.read && root.podsDevice ? root.podsDevice.pods : ""
+    }
+    LogitechReceiver {
+        id: logitech
+        saved: L.savedMice(prefs.devices.mice)
+        enabled: prefs.devices.read
+    }
+    // AirPods and mice report changes by themselves; this is for a mouse that stays quiet, and to be
+    // up to date while the Devices tab shows.
+    Timer {
+        interval: island.devicesWatched ? 30000 : 600000
+        repeat: true
+        running: prefs.devices.read
+        onTriggered: logitech.refresh()
+    }
+    Connections {
+        target: island
+        function onDevicesWatchedChanged() { if (island.devicesWatched && prefs.devices.read) logitech.refresh() }
+    }
+    // Which low levels were told already (see L.lowDevices).
+    property var lowTold: ({})
+    readonly property var lowLevels: L.lowLevels(prefs.devices.lowLevels)
+    onDevicesChanged: {
+        const r = L.lowDevices(devices, prefs.show.deviceLow ? lowLevels : [], lowTold)
+        lowTold = r.told
+        for (const a of r.alerts)
+            queueAlert({ kind: "device", low: true, connected: true, name: a.name, icon: a.icon, battery: a.battery }, 6000)
     }
 
     JobWatcher {
@@ -132,6 +171,7 @@ Window {
     // Every alert goes through here. Over a full-screen app only the kinds chosen in Settings show.
     FullScreenWatcher {
         id: fullScreen
+        takeOver: true
         enabled: true
         screenName: root.screen ? root.screen.name : ""
     }
@@ -147,16 +187,9 @@ Window {
     }
 
     function alert(a, ms) {
-        // The prayer alert keeps the pill while it shows: others wait, and level boxes would be stale by then.
-        if (island.alert && island.alert.kind === "prayer" && a.kind !== "prayer") {
-            if (["volume", "brightness", "capslock", "numlock"].includes(a.kind))
-                return false
-            queuedAlerts = queuedAlerts.concat([{ alert: a, ms: ms }])
-            return true
-        }
         const f = prefs.fullScreen
         if (fullScreen.active && !L.fullScreenAllowed(a, { levels: f.levels, jobs: f.jobs, privacy: f.privacy, devices: f.devices, power: f.power,
-                                                            allNotifications: f.allNotifications, urgent: L.toList(f.urgent), prayer: f.prayer }))
+                                                            allNotifications: f.allNotifications, urgent: L.toList(f.urgent) }))
             return false
         island.showAlert(a, ms)
         return true
@@ -168,7 +201,7 @@ Window {
         queuedAlerts = queuedAlerts.concat([{ alert: a, ms: ms }])
         flushAlerts()
     }
-    // A prayer alert goes ahead of any waiting ones.
+    // An earthquake goes ahead of any waiting ones.
     function urgentAlert(a, ms) {
         queuedAlerts = [{ alert: a, ms: ms }].concat(queuedAlerts)
         flushAlerts()
@@ -178,15 +211,9 @@ Window {
             return
         const next = queuedAlerts[0]
         queuedAlerts = queuedAlerts.slice(1)
-        // A prayer alert that waited past its call to prayer shows only briefly.
-        if (next.alert.kind === "prayer" && !SoundPlayer.playing)
-            next.ms = Math.min(next.ms, 5000)
         // A dropped one changes nothing that would flush the rest, so move on now.
-        if (!root.alert(next.alert, next.ms)) {
-            if (next.alert.kind === "prayer")
-                SoundPlayer.stop()
+        if (!root.alert(next.alert, next.ms))
             flushAlerts()
-        }
     }
     Connections {
         target: island
@@ -411,85 +438,32 @@ Window {
         }
     }
 
+    DeviceLocation {
+        id: deviceLocation
+        active: prefs.weather.deviceLocation && prefs.weather.city === ""
+    }
+
     WeatherSource {
         id: weatherSource
+        locating: deviceLocation.locating
+        position: deviceLocation.position
         override: prefs.weather.city !== ""
             ? { latitude: prefs.weather.latitude, longitude: prefs.weather.longitude, city: prefs.weather.city, country: prefs.weather.country }
             : null
         fahrenheit: prefs.weather.fahrenheit
         onLocated: (lat, lon, countryCode) => {
-            prefs.prayer.lastPlace = JSON.stringify({ lat: lat, lon: lon, country: countryCode })
+            if (countryCode)
+                prefs.weather.lastCountry = countryCode
             if (prefs.weather.city && !prefs.weather.country && countryCode)
                 prefs.weather.country = countryCode
         }
     }
 
-    PrayerSource {
-        id: prayerTimes
-        prefs: prefs
-        weather: weatherSource
-    }
-
-    // An alert at each prayer time. With the call to prayer on, the alert stays while it plays;
-    // the sound starts on time even if the alert has to wait for the panel or another alert.
-    property var firedPrayers: []
-    // The call playing is the user's own file, so a failure falls back to the built-in one once.
-    property bool ownAdzanPlaying: false
-    Timer {
-        interval: 15000
-        repeat: true
-        running: prefs.prayer.enabled
-        onTriggered: {
-            const now = Date.now()
-            const soon = L.prayerReminder(prayerTimes.next(now), now, root.firedPrayers)
-            if (soon) {
-                root.firedPrayers = root.firedPrayers.concat([soon.id]).slice(-20)
-                if (!island.open && !SystemStatus.dndActive(fullScreen.active))
-                    root.alert({ kind: "prayerSoon", name: soon.name, time: "in " + soon.minutes + " min" }, 5000)
-            }
-            const due = L.prayerDue(prayerTimes.day(0), now, root.firedPrayers)
-            if (!due)
-                return
-            root.firedPrayers = root.firedPrayers.concat([L.dayKeyOf(due.ms) + due.key]).slice(-20)
-            // No sound without an alert to stop it: skipped together under do not disturb or a full-screen app.
-            if (SystemStatus.dndActive(fullScreen.active) || (fullScreen.active && !prefs.fullScreen.prayer))
-                return
-            const own = L.adzanFor(due.key, prefs.prayer.adzanFile, prefs.prayer.adzanSubuhFile)
-            root.ownAdzanPlaying = prefs.prayer.adzan && !!own && SoundPlayer.play(own)
-            const withSound = prefs.prayer.adzan && (root.ownAdzanPlaying || SoundPlayer.play("adzan.ogg"))
-            const d = new Date(due.ms)
-            root.urgentAlert({ kind: "prayer", name: due.name, time: L.clockTime(d, prefs.panel.hour12) },
-                             withSound ? 600000 : 5000)
-        }
-    }
-    // Closing the alert (a click, Meta+N opening the panel) stops the sound; the sound ending closes the alert.
-    property bool prayerAlertShown: false
-    Connections {
-        target: island
-        function onAlertChanged() {
-            const shown = !!island.alert && island.alert.kind === "prayer"
-            if (root.prayerAlertShown && !shown)
-                SoundPlayer.stop()
-            root.prayerAlertShown = shown
-        }
-    }
-    Connections {
-        target: SoundPlayer
-        function onFinished(ok) {
-            // The user's own file couldn't be played: the built-in call takes over.
-            const retry = !ok && root.ownAdzanPlaying
-            root.ownAdzanPlaying = false
-            if (retry && island.alert && island.alert.kind === "prayer" && SoundPlayer.play("adzan.ogg"))
-                return
-            if (island.alert && island.alert.kind === "prayer")
-                island.alert = null
-        }
-    }
-    readonly property bool adzanWanted: prefs.prayer.enabled && prefs.prayer.adzan
-    onAdzanWantedChanged: if (!adzanWanted) SoundPlayer.stop()
+    // The country the weather is for, or the last one known.
+    readonly property string placeCountry: (prefs.weather.city !== "" ? prefs.weather.country : "") || weatherSource.country || prefs.weather.lastCountry
 
     // Public holidays and festivals, from Google's calendar for the chosen country.
-    readonly property string holidayCountry: L.holidayCountry(prefs.calendar.holidays, Qt.locale().name, prayerTimes.place.country)
+    readonly property string holidayCountry: L.holidayCountry(prefs.calendar.holidays, Qt.locale().name, root.placeCountry)
     CalendarSource {
         id: holidaySource
         urls: root.holidayCountry ? [L.holidayUrl(root.holidayCountry)] : []
@@ -595,6 +569,8 @@ Window {
         onBlurBehindChanged: root.updateBlur()
         audioLevel: prefs.style.liveBars ? soundSource.outputLevel : -1
         pillLyrics: prefs.behaviour.pillLyrics
+        musicLyrics: prefs.behaviour.musicLyrics
+        onMusicLyricsPicked: on => prefs.behaviour.musicLyrics = on
         coverTinted: coverColor.valid
         coverTint: coverColor.valid ? coverColor.color : "transparent"
         timer: timerModel
@@ -628,11 +604,9 @@ Window {
         colors: L.toList(prefs.tools.colors)
         onColorPickRequested: SystemStatus.pickColor()
         onCopyRequested: text => clipboardHistory.copyText(text)
-        extraTool: prefs.panel.extraTool
-        onExtraToolChanged: prefs.panel.extraTool = extraTool
         focus: true
-        onWantsKeyboardChanged: InputRegion.setKeyboard(root, wantsKeyboard, openedByKeyboard)
-        onOpenedByKeyboardChanged: InputRegion.setKeyboard(root, wantsKeyboard, openedByKeyboard)
+        onWantsKeyboardChanged: InputRegion.setKeyboard(root, wantsKeyboard, keyboardExclusive)
+        onKeyboardExclusiveChanged: InputRegion.setKeyboard(root, wantsKeyboard, keyboardExclusive)
         barHeight: prefs.shape.height
         idleWidth: prefs.shape.idleWidth
         compactWidth: prefs.shape.compactWidth
@@ -640,8 +614,14 @@ Window {
         earSize: prefs.shape.ears
         cycleInterval: prefs.behaviour.cycleSeconds * 1000
         swipeHold: prefs.behaviour.swipeHoldSeconds * 1000
+        peekMs: prefs.behaviour.peekSeconds * 1000
         openOnHover: prefs.behaviour.openOnHover
         quickHidden: L.toList(prefs.quickButtons.hidden)
+        tabOrder: L.toList(prefs.layout.tabs)
+        hiddenTabs: L.toList(prefs.layout.hiddenTabs)
+        buttonOrder: L.toList(prefs.layout.buttons)
+        homeOrder: L.toList(prefs.layout.home)
+        onArranged: (what, order) => prefs.layout[what] = order
         panelTime: prefs.panel.time
         panelDate: prefs.panel.date
         hour12: prefs.panel.hour12
@@ -651,10 +631,23 @@ Window {
         batteryMinutes: SystemStatus.batteryMinutes
         idleMode: prefs.idle.mode
         glances: ({ events: prefs.idle.events, battery: prefs.idle.battery, time: prefs.idle.time, weather: prefs.idle.weather, updates: prefs.idle.updates, todo: prefs.idle.todo, meetings: prefs.show.meetings })
-        prayers: prefs.prayer.enabled ? prayerTimes : null
         updates: updatesWatcher.count
         updatePackages: updatesWatcher.packages
-        btDevices: btWatcher.devices
+        devices: root.devices
+        mainDevice: prefs.devices.main
+        receiverBlocked: logitech.blocked
+        onDeviceSettingPicked: (id, key, value) => {
+            const d = root.devices.find(k => k.id === id)
+            if (!d)
+                return
+            if (d.pods) {
+                podsLink.set(key, value)
+                return
+            }
+            prefs.devices.mice = L.saveMouse(prefs.devices.mice, d.model, key, value)
+            logitech.set(id, key, value)
+        }
+        onMainDevicePicked: id => prefs.devices.main = id
         onUpgradeRequested: updatesWatcher.upgrade()
         idleAnimation: prefs.idle.animation || "builtin:aurora"
         animateOnHoverOnly: prefs.idle.animateOnHoverOnly
@@ -690,7 +683,8 @@ Window {
             SystemStatus.refresh()
             calendarSource.refreshIfStale()
         }
-        onInputRectChanged: root.updateInputRegion()
+        // The clicks' area follows by itself (inputArea). Once each per frame while the island resizes.
+        onInputRectChanged: root.updateBlur()
         coveredByFullScreen: fullScreen.active
         coveredByWindow: prefs.behaviour.dodgeWindows && fullScreen.windowUnder
         onWantsFrontChanged: InputRegion.setLayer(root, wantsFront)
@@ -717,6 +711,8 @@ Window {
     }
 
     function showSettings() {
+        if (!settingsWindow)
+            settingsWindow = settingsComponent.createObject(root, { prefs: prefs }) // "prefs: prefs" up there would mean its own
         settingsWindow.show()
         settingsWindow.raise()
         settingsWindow.requestActivate()
@@ -762,6 +758,7 @@ Window {
                 island.open = false
                 root.visible = !SystemStatus.editMode
                 root.updateInputRegion()
+                root.updateBlur()
             }
         }
         function onAboutToScreenshot() { island.open = false }
@@ -777,6 +774,7 @@ Window {
         // The first To-Do version's list, moved over once.
         todoStore.importLegacy()
         updateInputRegion()
+        updateBlur()
         PlasmaSettings.setOsdEnabled(!islandLevels)
         PlasmaSettings.setPopupsEnabled(!islandNotifications)
     }

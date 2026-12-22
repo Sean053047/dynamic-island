@@ -13,6 +13,11 @@ Item {
 
     implicitHeight: 22
 
+    // The panel's keyboard cursor: ← → change it while it's on the slider.
+    readonly property bool keyClickable: true
+    function keyClick(right) {}
+    function keyStep(dir) { set(Math.round((value + dir * 0.05) * 20) / 20) }
+
     function set(v) {
         slider.moved(Math.max(0, Math.min(1, v)))
     }

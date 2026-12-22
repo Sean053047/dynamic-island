@@ -6,4 +6,5 @@ Exec=@CMAKE_INSTALL_FULL_BINDIR@/dynamic-island
 Icon=media-playback-start
 Terminal=false
 X-KDE-autostart-after=panel
+X-Geoclue-Reason=Shows the weather where you are
 X-KDE-DBUS-Restricted-Interfaces=org.kde.kwin.ColorPicker

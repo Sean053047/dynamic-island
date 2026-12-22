@@ -4,26 +4,136 @@ import org.kde.kirigami as Kirigami
 import Island
 import "logic.js" as L
 
-Row {
+Item {
     id: quick
 
-    spacing: 6
+    readonly property real spacing: 6
+    height: 30
+    // The user's order (see L.BUTTON_KEYS), and whether the panel is being rearranged: then the
+    // buttons are dragged instead of clicked. Holding one down asks for that.
+    property alias order: row.order
+    property bool arranging: false
+    signal arrangeRequested()
+    signal arranged(var order)
+    // One place left or right, for the keyboard.
+    function move(key, dir) { row.step(key, dir) }
+
+    Arranger {
+        id: row
+        order: L.BUTTON_KEYS
+        slots: () => {
+            let x = 0
+            return quick.shownButtons().map(b => {
+                const slot = { key: b.key, x: x, w: b.width }
+                x += b.width + quick.spacing
+                return slot
+            })
+        }
+        onShownChanged: quick.place()
+        onLeftChanged: quick.place()
+        onDraggingChanged: quick.place()
+        onDropped: order => quick.arranged(order)
+    }
+    function shownButtons() {
+        const byKey = {}
+        for (const b of children)
+            if (b.key)
+                byKey[b.key] = b
+        return row.shown.map(k => byKey[k]).filter(b => b && b.shown)
+    }
+    function place() {
+        const slots = row.slots()
+        shownButtons().forEach((b, i) => b.x = row.dragging === b.key ? row.left : slots[i].x)
+        const last = slots[slots.length - 1]
+        width = last ? last.x + last.w : 0
+    }
+    Component.onCompleted: place()
+
+    // A button's mouse: clicks, or while rearranging, the drag.
+    component Grip: MouseArea {
+        id: grip
+        readonly property Item button: parent
+        function at(mouse) { return mapToItem(quick, mouse.x, mouse.y).x }
+        anchors.fill: parent
+        hoverEnabled: true
+        cursorShape: !quick.arranging ? Qt.ArrowCursor : pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+        onPressed: mouse => {
+            if (quick.arranging && mouse.button === Qt.LeftButton)
+                row.begin(button.key, at(mouse), button.x)
+        }
+        onPressAndHold: mouse => {
+            if (quick.arranging || mouse.button !== Qt.LeftButton)
+                return
+            quick.arrangeRequested()
+            row.begin(button.key, at(mouse), button.x)
+        }
+        onPositionChanged: mouse => row.follow(at(mouse))
+        onReleased: row.end()
+        onCanceled: row.end()
+    }
     // objectName suffixes ("volume", "wifi", ...) of buttons to leave out.
     property var hidden: []
     // Connected Bluetooth devices: the emptiest battery shows as a badge on the Bluetooth button.
     property var devices: []
-    readonly property var btSummary: L.bluetoothSummary(devices)
+    readonly property var btSummary: L.bluetoothSummary(devices.filter(d => d.bluetooth))
+    // The one the device button shows: the user's pick (its id) while it's connected.
+    property string mainId: ""
+    readonly property var mainDevice: L.mainDevice(devices, mainId)
+    signal mainPicked(string id)
     // A tab the panel should switch to (the volume button opens the mixer).
     signal tabRequested(string tab)
+    // The Wi-Fi list's password field takes the keyboard while it's open.
+    readonly property bool wantsKeyboard: wifiPopup.wantsKeyboard
+    readonly property bool typing: wifiPopup.typing
+    readonly property bool menuShown: openMenu !== null
+    readonly property Item openMenu: wifiPopup.visible ? wifiPopup : btPopup.visible ? btPopup : devicesMenu.visible ? devicesMenu : null
+    // The height the lists may take below the buttons without leaving the island.
+    property real menuRoom: 360
+    function closeMenus() {
+        wifiPopup.close()
+        btPopup.close()
+        devicesMenu.close()
+    }
+
+    // The lists behind the two popups, made only while one is open.
+    Loader {
+        id: btLoader
+        active: btPopup.visible
+        sourceComponent: BluetoothWatcher {
+            onActionFailed: message => btPopup.message = message
+        }
+    }
+    Loader {
+        id: wifiLoader
+        active: wifiPopup.visible
+        sourceComponent: WifiNetworks {
+            onFinished: (ok, message) => wifiPopup.message = ok ? "" : message
+        }
+    }
 
     Rectangle {
-        visible: SystemStatus.battery >= 0 && !quick.hidden.includes("battery")
+        id: batteryButton
+        readonly property string key: "battery"
+        readonly property bool shown: SystemStatus.battery >= 0 && !quick.hidden.includes("battery")
+        objectName: "qb-battery"
+        visible: shown
+        onShownChanged: quick.place()
+        onWidthChanged: quick.place()
+        z: row.dragging === key ? 5 : 0
+        Behavior on x {
+            enabled: row.dragging !== "" && row.dragging !== batteryButton.key
+            NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
+        }
         anchors.verticalCenter: parent.verticalCenter
         width: battRow.implicitWidth + 24
         height: 30
         radius: 15
         color: palette.base
+        border.color: palette.mid
+        border.width: quick.arranging ? 1 : 0
 
+        // Nothing to click, so the keyboard passes it by.
+        Grip { readonly property bool keySkip: true }
         Row {
             id: battRow
             anchors.centerIn: parent
@@ -42,6 +152,59 @@ Row {
                 text: SystemStatus.battery + "%"
                 color: palette.windowText
                 font.pixelSize: 12
+            }
+        }
+    }
+
+    // The battery of one device. A click shows them all on the Devices tab.
+    QuickButton {
+        id: deviceButton
+        objectName: "qb-device"
+        wanted: quick.mainDevice !== null
+        width: deviceFace.implicitWidth + 22
+        onWidthChanged: quick.place()
+        label: quick.mainDevice ? quick.mainDevice.name + (quick.devices.length > 1 ? " (right-click for the others)" : "") : ""
+        onClicked: quick.tabRequested("devices")
+        onRightClicked: {
+            const show = !devicesMenu.visible
+            quick.closeMenus()
+            if (show)
+                devicesMenu.open()
+        }
+        Row {
+            id: deviceFace
+            anchors.centerIn: parent
+            spacing: 6
+            DeviceIcon {
+                objectName: "deviceButtonIcon"
+                anchors.verticalCenter: parent.verticalCenter
+                width: 16
+                height: 16
+                device: quick.mainDevice
+            }
+            Text {
+                objectName: "deviceButtonText"
+                anchors.verticalCenter: parent.verticalCenter
+                text: quick.mainDevice && quick.mainDevice.battery >= 0 ? quick.mainDevice.battery + "%" : "–"
+                color: L.levelColor(quick.mainDevice ? quick.mainDevice.battery : -1, palette.windowText)
+                font.pixelSize: 12
+                font.features: { "tnum": 1 }
+            }
+        }
+        DevicesMenu {
+            id: devicesMenu
+            objectName: "devicesMenu"
+            y: parent.height + 8
+            x: parent.width - width
+            devices: quick.devices
+            shownId: quick.mainDevice ? quick.mainDevice.id : ""
+            onPicked: id => {
+                close()
+                quick.mainPicked(id)
+            }
+            onDetailsRequested: {
+                close()
+                quick.tabRequested("devices")
             }
         }
     }
@@ -108,22 +271,62 @@ Row {
     }
     QuickButton {
         objectName: "qb-wifi"
-        label: "Wi-Fi"
+        label: "Wi-Fi (right-click for networks)"
         on: SystemStatus.wifi
         iconName: SystemStatus.wifi ? "network-wireless" : "network-wireless-disconnected"
         onClicked: SystemStatus.setWifi(!SystemStatus.wifi)
+        onRightClicked: {
+            btPopup.close()
+            devicesMenu.close()
+            wifiPopup.visible ? wifiPopup.close() : wifiPopup.open()
+        }
+        WifiPopup {
+            id: wifiPopup
+            objectName: "wifiPopup"
+            y: parent.height + 8
+            x: parent.width - width
+            powered: SystemStatus.wifi
+            maxHeight: quick.menuRoom
+            networks: wifiLoader.item ? wifiLoader.item.networks : []
+            busy: wifiLoader.item ? wifiLoader.item.busy : ""
+            canJoin: security => !wifiLoader.item || wifiLoader.item.canJoin(security)
+            onConnectRequested: (ssid, password) => { if (wifiLoader.item) wifiLoader.item.connectTo(ssid, password) }
+            onRescanRequested: if (wifiLoader.item) wifiLoader.item.rescan()
+            onPowerRequested: SystemStatus.setWifi(true)
+            onSettingsRequested: {
+                close()
+                SystemStatus.openSettings("kcm_networkmanagement")
+            }
+        }
     }
     QuickButton {
         objectName: "qb-bluetooth"
-        label: quick.btSummary.label + " (right-click for connected devices)"
+        label: quick.btSummary.label + " (right-click for devices)"
         badge: quick.btSummary.badge
-        onRightClicked: btPopup.open()
+        onRightClicked: {
+            wifiPopup.close()
+            devicesMenu.close()
+            btPopup.visible ? btPopup.close() : btPopup.open()
+        }
         BluetoothDevices {
             id: btPopup
             objectName: "btPopup"
-            devices: quick.devices
+            // AirPods' battery isn't among what Bluetooth itself knows.
+            devices: (btLoader.item ? btLoader.item.paired : []).map(d => {
+                const known = quick.devices.find(k => k.id === d.path)
+                return d.battery < 0 && known ? Object.assign({}, d, { battery: known.battery }) : d
+            })
+            busy: btLoader.item ? btLoader.item.busy : ""
+            powered: SystemStatus.bluetooth
             y: parent.height + 8
             x: parent.width - width
+            onConnectRequested: path => { if (btLoader.item) btLoader.item.connectDevice(path) }
+            onDisconnectRequested: path => { if (btLoader.item) btLoader.item.disconnectDevice(path) }
+            onPowerRequested: SystemStatus.setBluetooth(true)
+            onSettingsRequested: {
+                close()
+                SystemStatus.openSettings("kcm_bluetooth")
+            }
         }
         on: SystemStatus.bluetooth
         iconName: "network-bluetooth-activated"
@@ -166,15 +369,32 @@ Row {
         signal clicked()
         signal rightClicked()
         signal scrolled(int delta)
+        // The panel's keyboard cursor: Enter clicks, Shift+Enter right-clicks.
+        readonly property bool keyClickable: true
+        property bool keyInside: false
+        function keyClick(right) { right ? rightClicked() : clicked() }
 
-        visible: !quick.hidden.includes(objectName.slice(3))
+        readonly property string key: objectName.slice(3)
+        // Whether there's anything for it to show.
+        property bool wanted: true
+        readonly property bool shown: wanted && !quick.hidden.includes(key)
+        visible: shown
+        onShownChanged: quick.place()
+        z: row.dragging === key ? 5 : 0
+        Behavior on x {
+            enabled: row.dragging !== "" && row.dragging !== button.key
+            NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
+        }
         anchors.verticalCenter: parent.verticalCenter
         width: 30
         height: 30
         radius: 15
         color: on ? palette.accent : palette.base
+        border.color: palette.mid
+        border.width: quick.arranging ? 1 : 0
 
         Kirigami.Icon {
+            visible: button.iconName !== ""
             anchors.centerIn: parent
             width: 15
             height: 15
@@ -202,15 +422,16 @@ Row {
                 font.weight: Font.Bold
             }
         }
-        MouseArea {
+        Grip {
             id: area
-            anchors.fill: parent
-            hoverEnabled: true
             acceptedButtons: Qt.LeftButton | Qt.RightButton
-            onClicked: mouse => mouse.button === Qt.RightButton ? button.rightClicked() : button.clicked()
+            onClicked: mouse => {
+                if (!quick.arranging)
+                    mouse.button === Qt.RightButton ? button.rightClicked() : button.clicked()
+            }
             onWheel: wheel => button.scrolled(L.scrollAmount(wheel.angleDelta.y, wheel.inverted))
         }
-        QQC.ToolTip.visible: area.containsMouse && button.showTip
+        QQC.ToolTip.visible: (area.containsMouse || button.keyInside) && button.showTip && quick.openMenu === null && !quick.arranging
         QQC.ToolTip.text: button.label
         QQC.ToolTip.delay: 500
     }

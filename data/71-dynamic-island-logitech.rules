@@ -1,0 +1,4 @@
+# Lets the user at the screen ask a Logi Bolt receiver for its devices' batteries.
+# Only the receiver's own part (interface 2): the ones carrying key presses and movements stay closed.
+SUBSYSTEM=="hidraw", KERNELS=="0003:046D:C548.*", ENV{DYNAMIC_ISLAND_LOGITECH}="1"
+ENV{DYNAMIC_ISLAND_LOGITECH}=="1", ATTRS{bInterfaceNumber}=="02", TAG+="uaccess"

@@ -72,9 +72,12 @@ private Q_SLOTS:
     void testTopApps()
     {
         SystemStats s;
+        // The processes are read on another thread, on every second sample.
+        s.sample();
+        QTRY_VERIFY(!s.property("topApps").toList().isEmpty());
         s.sample();
         s.sample();
-        s.sample();
+        QTRY_VERIFY(s.property("topApps").toList().value(0).toMap().value("cpu").toInt() >= 0);
         const auto apps = s.property("topApps").toList();
         QVERIFY(apps.size() <= 3);
         QVERIFY(!apps.isEmpty());
@@ -100,6 +103,11 @@ private Q_SLOTS:
         s.reset();
         QVERIFY(s.property("useHistory").value<QList<int>>().isEmpty());
         QCOMPARE(s.property("rxRate").toDouble(), -1.0);
+        // A pass still under way at the reset leaves nothing behind.
+        s.sample();
+        s.reset();
+        QTest::qWait(200);
+        QVERIFY(s.property("topApps").toList().isEmpty());
     }
 };
 

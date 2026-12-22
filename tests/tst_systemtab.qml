@@ -103,16 +103,16 @@ Item {
         }
 
         function test_long_names_elide() {
-            const long = "x".repeat(60)
+            const longName = "x".repeat(60)
             const { t } = make({ networkName: "sonar-dataOps_ali_sonar-data-Ops-very-long",
-                topApps: [{ key: "app:l", name: long, icon: "a", cpu: 1, memory: 1e6, quittable: true }] })
+                topApps: [{ key: "app:l", name: longName, icon: "a", cpu: 1, memory: 1e6, quittable: true }] })
             const net = find(t, "netName")
             const w = net.width
             verify(find(t, "netNameValue").width <= 176)
             const row = find(t, "appRow-0")
             compare(row.width, w)
             for (const c of row.children)
-                if (c.text === long)
+                if (c.text === longName)
                     verify(c.width < 400 && c.truncated)
         }
 

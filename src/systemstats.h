@@ -84,7 +84,20 @@ Q_SIGNALS:
     void changed();
 
 private:
+    // What one pass over /proc finds, before names and percentages.
+    struct AppGroup {
+        qint64 delta = 0;
+        qint64 memory = 0;
+        QList<qint64> pids;
+        QString comm;
+    };
+    struct AppWalk {
+        QHash<QString, AppGroup> groups;
+        QHash<qint64, qint64> ticks;
+    };
+    static AppWalk walkApps(const QHash<qint64, qint64> &prevTicks);
     void sampleApps();
+    void showApps(const AppWalk &walk, double secs);
     int m_cpuPercent = -1;
     int m_cpuTemp = -1;
     QList<int> m_useHistory;
@@ -112,6 +125,9 @@ private:
     QHash<QString, QPair<QString, QString>> m_appLabels; // key -> name, icon
     QElapsedTimer m_appClock;
     bool m_havePrevApps = false;
+    bool m_walking = false;
+    // Goes up on reset, so a pass still under way then is dropped.
+    int m_walkRound = 0;
 
     CpuTimes m_prevCpu;
     bool m_havePrevCpu = false;

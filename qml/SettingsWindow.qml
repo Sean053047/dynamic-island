@@ -12,8 +12,8 @@ QQC.ApplicationWindow {
 
     required property var prefs
     property var calendar: null
-    // { lat, lon, country } the prayer times are for; country picks the automatic method.
-    property var prayerPlace: null
+    // The country the weather is for, for the automatic holidays.
+    property string placeCountry: ""
     // The AppConfig singleton; passed in so the window also loads without the C++ module (tests).
     property var appConfig: null
     // BlurSettings: KWin's blur strength. Passed in, like appConfig, so tests load without it.
@@ -30,6 +30,9 @@ QQC.ApplicationWindow {
 
     readonly property var calendarUrls: L.toList(prefs.calendar.icsUrls)
     readonly property var disabledUrls: L.toList(prefs.calendar.disabled)
+    readonly property var hiddenTabs: L.toList(prefs.layout.hiddenTabs)
+    // Notifications counts as gone while nothing is saved: its tab isn't there then.
+    readonly property var shownTabs: L.shownTabs(prefs.layout.tabs, hiddenTabs, prefs.history.save)
     readonly property var hiddenButtons: L.toList(prefs.quickButtons.hidden)
     readonly property var lyricSourcesOff: L.toList(prefs.behaviour.lyricSourcesOff)
     readonly property var links: L.parseLinks(prefs.tools.links)
@@ -106,8 +109,7 @@ QQC.ApplicationWindow {
             { label: "When idle", icon: "preferences-desktop-screensaver" },
             { label: "Calendar", icon: "view-calendar" },
             { label: "Weather", icon: "weather-few-clouds" },
-            { label: "Prayer times", icon: "chronometer" },
-            { label: "Quick buttons", icon: "view-grid" },
+            { label: "Panel", icon: "tab-new" },
             { label: "Quick links", icon: "link" },
             { label: "General", icon: "preferences-system" }
     ]
@@ -391,7 +393,7 @@ QQC.ApplicationWindow {
                     }
                     Item { Kirigami.FormData.isSection: true }
                     QQC.CheckBox {
-                        Kirigami.FormData.label: "Top of the open panel:"
+                        Kirigami.FormData.label: "Clock on Home:"
                         text: "Time"
                         checked: win.prefs.panel.time
                         onToggled: win.prefs.panel.time = checked
@@ -447,9 +449,16 @@ QQC.ApplicationWindow {
                     QQC.CheckBox {
                         objectName: "lyricsSwitch"
                         Kirigami.FormData.label: "Lyrics:"
-                        text: "Show lyrics in the Music tab (sends the song to the sources below when shown)"
+                        text: "Look up lyrics (sends the song to the sources below while lyrics are shown)"
                         checked: win.prefs.behaviour.lyrics
                         onToggled: win.prefs.behaviour.lyrics = checked
+                    }
+                    QQC.CheckBox {
+                        objectName: "musicLyricsSwitch"
+                        text: "Show lyrics beside the player on the Music tab"
+                        enabled: win.prefs.behaviour.lyrics
+                        checked: win.prefs.behaviour.musicLyrics
+                        onToggled: win.prefs.behaviour.musicLyrics = checked
                     }
                     QQC.CheckBox {
                         objectName: "pillLyricsSwitch"
@@ -484,6 +493,13 @@ QQC.ApplicationWindow {
                         text: "Fold away while a window is under the island (like a dock that dodges windows)"
                         checked: win.prefs.behaviour.dodgeWindows
                         onToggled: win.prefs.behaviour.dodgeWindows = checked
+                    }
+                    SliderRow {
+                        objectName: "peekSeconds"
+                        Kirigami.FormData.label: "Show for a moment:"
+                        from: 1; to: 15; suffix: " s"
+                        value: win.prefs.behaviour.peekSeconds
+                        onMoved: v => win.prefs.behaviour.peekSeconds = v
                     }
                     QQC.ButtonGroup { id: openGroup }
                     QQC.RadioButton {
@@ -520,7 +536,8 @@ QQC.ApplicationWindow {
                             { key: "quakes", label: "Earthquakes felt near you (Indonesia, from BMKG)" },
                             { key: "vpn", label: "VPN connecting or dropping" },
                             { key: "memory", label: "Memory almost full" },
-                            { key: "heat", label: "Processor too hot" }
+                            { key: "heat", label: "Processor too hot" },
+                            { key: "deviceLow", label: "Low battery on AirPods, a mouse or another device" }
                         ]
                         delegate: QQC.CheckBox {
                             required property var modelData
@@ -532,6 +549,31 @@ QQC.ApplicationWindow {
                         }
                     }
 
+                    QQC.TextField {
+                        objectName: "lowLevels"
+                        Kirigami.FormData.label: "Low battery at:"
+                        enabled: win.prefs.show.deviceLow
+                        placeholderText: "10, 5"
+                        text: L.lowLevels(win.prefs.devices.lowLevels).join(", ")
+                        onEditingFinished: {
+                            const levels = L.lowLevels(text)
+                            win.prefs.devices.lowLevels = levels.map(String)
+                            text = Qt.binding(() => L.lowLevels(win.prefs.devices.lowLevels).join(", "))
+                        }
+                    }
+                    QQC.Label {
+                        text: "Percentages, with commas between them. Each is told once until the device is charged."
+                        opacity: 0.7
+                        font: Kirigami.Theme.smallFont
+                    }
+                    QQC.CheckBox {
+                        objectName: "readDevices"
+                        Kirigami.FormData.label: "Devices:"
+                        text: "Read the battery of AirPods and of what's on a Logi Bolt receiver"
+                        checked: win.prefs.devices.read
+                        onToggled: win.prefs.devices.read = checked
+                    }
+
                     // What still comes in front of a full-screen game or film.
                     Item { Kirigami.FormData.isSection: true }
                     Repeater {
@@ -541,7 +583,6 @@ QQC.ApplicationWindow {
                             { key: "privacy", label: "Microphone and camera in use" },
                             { key: "devices", label: "Bluetooth devices connecting" },
                             { key: "power", label: "Charger plugged in or out" },
-                            { key: "prayer", label: "Prayer times" },
                             { key: "allNotifications", label: "Show all notifications" }
                         ]
                         delegate: QQC.CheckBox {
@@ -787,7 +828,7 @@ QQC.ApplicationWindow {
                         Kirigami.FormData.label: "Holidays and festivals:"
                         textRole: "label"
                         valueRole: "key"
-                        readonly property string autoKey: L.holidayCountry("auto", Qt.locale().name, win.prayerPlace ? win.prayerPlace.country : "")
+                        readonly property string autoKey: L.holidayCountry("auto", Qt.locale().name, win.placeCountry)
                         model: [{ key: "auto", label: "Automatic" + (autoKey ? " (" + L.holidayLabel(autoKey) + ")" : "") }, { key: "", label: "None" }]
                                .concat(L.HOLIDAY_COUNTRIES.map(c => ({ key: c.key, label: c.label })))
                         currentIndex: Math.max(0, model.findIndex(m => m.key === win.prefs.calendar.holidays))
@@ -796,7 +837,7 @@ QQC.ApplicationWindow {
                     QQC.CheckBox {
                         objectName: "observances"
                         text: "Include festivals and religious days, not only public holidays"
-                        enabled: L.holidayCountry(win.prefs.calendar.holidays, Qt.locale().name, win.prayerPlace ? win.prayerPlace.country : "") !== ""
+                        enabled: L.holidayCountry(win.prefs.calendar.holidays, Qt.locale().name, win.placeCountry) !== ""
                         checked: win.prefs.calendar.observances
                         onToggled: win.prefs.calendar.observances = checked
                     }
@@ -894,6 +935,20 @@ QQC.ApplicationWindow {
                         checked: win.prefs.weather.city === ""
                         onToggled: win.prefs.weather.city = ""
                     }
+                    QQC.CheckBox {
+                        objectName: "deviceLocation"
+                        visible: autoPlace.checked
+                        text: "Use the system's location service"
+                        checked: win.prefs.weather.deviceLocation
+                        onToggled: win.prefs.weather.deviceLocation = checked
+                    }
+                    QQC.Label {
+                        visible: autoPlace.checked
+                        Layout.maximumWidth: 380
+                        wrapMode: Text.Wrap
+                        opacity: 0.7
+                        text: "More exact than your IP address, which is used when this is off or finds nothing. The service may send nearby Wi-Fi networks to its location provider."
+                    }
                     QQC.RadioButton {
                         id: manualPlace
                         text: win.prefs.weather.city !== "" ? "Use " + win.prefs.weather.city : "Use a city I choose"
@@ -937,137 +992,59 @@ QQC.ApplicationWindow {
                 }
             }
             Page {
-                title: "Prayer times"
-                Kirigami.FormLayout {
-                    Layout.fillWidth: true
-                    readonly property bool on: win.prefs.prayer.enabled
-                    readonly property string autoMethod: L.prayerMethodFor(win.prayerPlace ? win.prayerPlace.country : "")
-                    readonly property string method: win.prefs.prayer.method === "auto" ? autoMethod : win.prefs.prayer.method
-                    QQC.CheckBox {
-                        objectName: "prayerEnabled"
-                        Kirigami.FormData.label: "Prayer times:"
-                        text: "Show prayer times"
-                        checked: win.prefs.prayer.enabled
-                        onToggled: win.prefs.prayer.enabled = checked
-                    }
-                    QQC.Label {
-                        text: "Worked out on this computer for the place in Weather. A short reminder every 5 minutes from half an hour before each prayer, and an alert at its time."
-                        wrapMode: Text.Wrap
-                        Layout.maximumWidth: 380
-                        opacity: 0.7
-                    }
-                    QQC.ComboBox {
-                        objectName: "prayerMethod"
-                        Kirigami.FormData.label: "Method:"
-                        enabled: parent.on
-                        textRole: "label"
-                        valueRole: "key"
-                        readonly property var choices: [{ key: "auto", label: "Automatic (" + L.PRAYER_METHODS[parent.autoMethod].name + ")" }]
-                            .concat(Object.keys(L.PRAYER_METHODS).map(k => ({ key: k, label: L.PRAYER_METHODS[k].name })))
-                        model: choices
-                        currentIndex: Math.max(0, choices.findIndex(c => c.key === win.prefs.prayer.method))
-                        onActivated: win.prefs.prayer.method = currentValue
-                    }
-                    Repeater {
-                        model: 5
-                        delegate: QQC.SpinBox {
-                            required property int index
-                            readonly property var method: L.PRAYER_METHODS[parent.method]
-                            objectName: "prayerAdjust-" + L.PRAYER_KEYS[index]
-                            Kirigami.FormData.label: (index === 0 ? "Adjust (minutes): " : "") + (method.localNames ? L.PRAYER_LOCAL_NAMES : L.PRAYER_NAMES)[index]
-                            enabled: parent.on
-                            from: -30
-                            to: 30
-                            value: Number(L.toList(win.prefs.prayer.adjust)[index]) || 0
-                            onValueChanged: if (value !== (Number(L.toList(win.prefs.prayer.adjust)[index]) || 0)) win.setPrayerAdjust(index, value)
+                title: "Panel"
+                RowLayout {
+                    Layout.leftMargin: Kirigami.Units.largeSpacing * 3
+                    Layout.rightMargin: Kirigami.Units.largeSpacing * 3
+                    spacing: Kirigami.Units.gridUnit * 3
+                    ColumnLayout {
+                        Layout.alignment: Qt.AlignTop
+                        Kirigami.Heading { text: "Tabs"; level: 4 }
+                        Repeater {
+                            model: L.TAB_KEYS.filter(k => k !== "divider")
+                            delegate: QQC.CheckBox {
+                                required property string modelData
+                                objectName: "showTab_" + modelData
+                                text: L.TAB_NAMES[modelData]
+                                checked: !win.hiddenTabs.includes(modelData)
+                                // The last one stays: the panel always has a tab.
+                                enabled: !(win.shownTabs.length === 1 && win.shownTabs[0] === modelData)
+                                onToggled: win.prefs.layout.hiddenTabs = win.toggled(win.hiddenTabs, modelData, !checked)
+                            }
                         }
                     }
-                    QQC.CheckBox {
-                        objectName: "prayerAdzan"
-                        Kirigami.FormData.label: "Sound:"
-                        text: "Play the call to prayer"
-                        enabled: parent.on
-                        checked: win.prefs.prayer.adzan
-                        onToggled: win.prefs.prayer.adzan = checked
-                    }
-                    RowLayout {
-                        Kirigami.FormData.label: "Recording:"
-                        enabled: parent.on && win.prefs.prayer.adzan
-                        QQC.Label {
-                            objectName: "adzanFileName"
-                            text: win.prefs.prayer.adzanFile ? L.lastSegment(win.prefs.prayer.adzanFile) : "Built-in recording"
-                            elide: Text.ElideMiddle
-                            Layout.maximumWidth: 220
+                    ColumnLayout {
+                        Layout.alignment: Qt.AlignTop
+                        Kirigami.Heading { text: "Quick buttons"; level: 4 }
+                        Repeater {
+                            model: [
+                                { key: "battery", label: "Battery" },
+                                { key: "device", label: "Battery of a connected device" },
+                                { key: "volume", label: "Volume" },
+                                { key: "wifi", label: "Wi-Fi" },
+                                { key: "bluetooth", label: "Bluetooth" },
+                                { key: "dnd", label: "Do not disturb" },
+                                { key: "awake", label: "Keep screen awake" },
+                                { key: "screenshot", label: "Screenshot" },
+                                { key: "lock", label: "Lock screen" }
+                            ]
+                            delegate: QQC.CheckBox {
+                                required property var modelData
+                                objectName: "showButton_" + modelData.key
+                                text: modelData.label
+                                checked: !win.hiddenButtons.includes(modelData.key)
+                                onToggled: win.prefs.quickButtons.hidden = win.toggled(win.hiddenButtons, modelData.key, !checked)
+                            }
                         }
-                        QQC.Button {
-                            text: "Use my own…"
-                            onClicked: adzanDialog.openFor("adzanFile")
-                        }
-                        QQC.Button {
-                            objectName: "adzanBuiltIn"
-                            visible: win.prefs.prayer.adzanFile !== ""
-                            text: "Use built-in"
-                            onClicked: win.prefs.prayer.adzanFile = ""
-                        }
-                    }
-                    RowLayout {
-                        Kirigami.FormData.label: "Subuh:"
-                        enabled: parent.on && win.prefs.prayer.adzan
-                        QQC.Label {
-                            objectName: "adzanSubuhFileName"
-                            text: win.prefs.prayer.adzanSubuhFile ? L.lastSegment(win.prefs.prayer.adzanSubuhFile) : "Same as the others"
-                            elide: Text.ElideMiddle
-                            Layout.maximumWidth: 220
-                        }
-                        QQC.Button {
-                            text: "Choose…"
-                            onClicked: adzanDialog.openFor("adzanSubuhFile")
-                        }
-                        QQC.Button {
-                            objectName: "adzanSubuhBuiltIn"
-                            visible: win.prefs.prayer.adzanSubuhFile !== ""
-                            text: "Use the same"
-                            onClicked: win.prefs.prayer.adzanSubuhFile = ""
-                        }
-                    }
-                    FileDialog {
-                        id: adzanDialog
-                        // The prefs.prayer key the chosen file goes to.
-                        property string key: "adzanFile"
-                        function openFor(k) {
-                            key = k
-                            open()
-                        }
-                        title: key === "adzanSubuhFile" ? "Choose the call to prayer for Subuh" : "Choose a call to prayer"
-                        nameFilters: ["Audio (*.mp3 *.ogg *.oga *.opus *.flac *.wav)"]
-                        onAccepted: win.prefs.prayer[key] = selectedFile.toString()
                     }
                 }
-            }
-            Page {
-                title: "Quick buttons"
-                Kirigami.FormLayout {
-                    Layout.fillWidth: true
-                    Repeater {
-                        model: [
-                            { key: "battery", label: "Battery" },
-                            { key: "volume", label: "Volume" },
-                            { key: "wifi", label: "Wi-Fi" },
-                            { key: "bluetooth", label: "Bluetooth" },
-                            { key: "dnd", label: "Do not disturb" },
-                            { key: "awake", label: "Keep screen awake" },
-                            { key: "screenshot", label: "Screenshot" },
-                            { key: "lock", label: "Lock screen" }
-                        ]
-                        delegate: QQC.CheckBox {
-                            required property var modelData
-                            required property int index
-                            Kirigami.FormData.label: index === 0 ? "Show:" : ""
-                            text: modelData.label
-                            checked: !win.hiddenButtons.includes(modelData.key)
-                            onToggled: win.prefs.quickButtons.hidden = win.toggled(win.hiddenButtons, modelData.key, !checked)
-                        }
-                    }
+                QQC.Label {
+                    Layout.leftMargin: Kirigami.Units.largeSpacing * 3
+                    Layout.maximumWidth: 460
+                    wrapMode: Text.WordWrap
+                    text: "Hold down a tab or a quick button in the panel to change their order. A tab you turn off keeps its content, and still opens when something needs it: a file dropped on the island, or the clipboard shortcut."
+                    opacity: 0.7
+                    font: Kirigami.Theme.smallFont
                 }
             }
             Page {
@@ -1141,7 +1118,7 @@ QQC.ApplicationWindow {
                         }
                     }
                     QQC.Label {
-                        text: "They open from the island: ⋯ → Quick links."
+                        text: "They open from the island's Quick links tab."
                         opacity: 0.7
                         font: Kirigami.Theme.smallFont
                     }
@@ -1177,14 +1154,6 @@ QQC.ApplicationWindow {
                 }
             }
         }
-    }
-
-    function setPrayerAdjust(index, value) {
-        const list = L.toList(win.prefs.prayer.adjust).map(Number)
-        while (list.length < 5)
-            list.push(0)
-        list[index] = value
-        win.prefs.prayer.adjust = list
     }
 
     function findCity(name) {

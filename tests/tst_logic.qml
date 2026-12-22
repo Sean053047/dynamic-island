@@ -5,6 +5,102 @@ import "../qml/logic.js" as L
 TestCase {
     name: "logic"
 
+    function pods(l, r, la, ra) {
+        const side = v => ({ level: v, charging: false, live: v >= 0 })
+        return { left: side(l), right: side(r), box: side(40), single: side(-1), leftAt: la, rightAt: ra }
+    }
+
+    // Lists from C++ hand out a new copy of each entry every time, so entries can't be compared with ===.
+    function test_device_list_from_cpp() {
+        const copies = () => [{ path: "/p", name: "Pods", icon: "", battery: -1, pods: "AA" }, { path: "/q", name: "Other", icon: "", battery: -1, pods: "BB" }]
+        const bt = { find: f => copies().find(f), findIndex: f => copies().findIndex(f), map: f => copies().map(f) }
+        const part = level => ({ level: level, charging: false, live: level >= 0 })
+        const pods = { left: part(77), right: part(80), box: part(-1), single: part(-1), leftAt: "ear", rightAt: "ear" }
+        const list = L.deviceList(bt, pods, [])
+        compare(list[0].battery, 77)
+        verify(list[0].pods)
+        compare(list[1].battery, -1)
+        compare(list[1].pods, null)
+    }
+
+    function test_device_list() {
+        const bt = [{ path: "/p", name: "Buds", icon: "", battery: -1, pods: "x" }, { path: "/q", name: "Pad", icon: "input-gaming", battery: 70, pods: "" },
+                    { path: "/r", name: "Other buds", icon: "", battery: -1, pods: "y" }]
+        const bolt = [{ id: "bolt:1", name: "Mouse", kind: "mouse", battery: 30, charging: true }]
+        const all = L.deviceList(bt, pods(80, 60, "ear", "ear"), bolt)
+        compare(all.map(d => d.battery), [60, 70, -1, 30])
+        compare(all.map(d => d.bluetooth), [true, true, true, false])
+        compare(all[2].pods, null)
+        compare(L.deviceList(bt, {}, [])[0].battery, -1)
+        // The side in use counts, not the one charging in the case; in there, the emptier one.
+        compare(L.podsBattery(pods(80, 60, "ear", "case")).battery, 80)
+        compare(L.podsBattery(pods(80, 60, "case", "case")).battery, 60)
+        compare(L.podsBattery(pods(-1, 60, "", "ear")).battery, 60)
+        compare(L.mainDevice(all, "bolt:1").name, "Mouse")
+        compare(L.mainDevice(all, "gone").name, "Buds")
+        compare(L.mainDevice([], ""), null)
+    }
+
+    function test_device_settings() {
+        const mouse = L.deviceList([], {}, [{ id: "bolt:b02c:2", name: "M", kind: "mouse", battery: 5, charging: false, model: "b02c", dpi: 1000, dpis: [400, 500, 1000, 4000],
+                                              buttons: [{ id: 83, to: 86, choices: [80, 83, 86] }] }])[0]
+        const rows = L.deviceSettings(mouse)
+        compare(rows.map(r => r.key), ["dpi", "button:83"])
+        compare(rows[1].choices.map(c => c.label), ["Left click", "Back", "Forward"])
+        compare(L.stepped(rows[0], 0.03), 500)
+        const buds = { kind: "pods", settings: { noise: 1, adaptive: 50, talk: 2 } }
+        compare(L.deviceSettings(buds).map(r => r.key), ["noise", "adaptive", "talk"])
+        verify(L.deviceSettings(buds)[1].off)
+        compare(L.stepped(L.deviceSettings(buds)[1], 0.52), 50)
+        compare(L.deviceSettings(null), [])
+        compare(L.savedMice("broken"), {})
+        compare(JSON.parse(L.saveMouse(L.saveMouse("", "b02c", "dpi", 800), "b02c", "button:83", 86)), { b02c: { dpi: 800, "button:83": 86 } })
+    }
+
+    function test_pods_lid() {
+        const part = (level, live) => ({ level: level, charging: false, live: live })
+        const lid = (right, box, at) => L.podsLidOpen({ left: part(70, true), right: part(79, right), box: part(80, box), single: part(-1, false), leftAt: "ear", rightAt: at })
+        // Just put in, before the case answers.
+        verify(lid(true, false, "case"))
+        verify(lid(true, true, "case"))
+        // Shut: neither answers any more.
+        verify(!lid(false, false, "case"))
+        verify(!lid(true, false, "ear"))
+        verify(!L.podsLidOpen(null))
+    }
+
+    function test_device_grid() {
+        compare([0, 1, 2, 3, 4, 5, 8, 9].map(n => { const g = L.deviceGrid(n); return [g.columns, g.rows] }),
+                [[1, 1], [1, 1], [2, 1], [3, 1], [2, 2], [3, 2], [4, 2], [4, 3]])
+    }
+
+    function test_low_levels() {
+        compare(L.lowLevels("5, 10 , 10, 0, 200, x"), [10, 5])
+        compare(L.lowLevels(["20", "5"]), [20, 5])
+        compare(L.lowLevels(""), [])
+    }
+
+    function test_low_devices_told_once() {
+        const mouse = (b, c) => [{ id: "m", name: "Mouse", icon: "i", battery: b, charging: !!c, pods: null }]
+        let told = {}
+        const step = d => { const r = L.lowDevices(d, [10, 5], told); told = r.told; return r.alerts.map(a => a.name + " " + a.battery) }
+        compare(step(mouse(11)), [])
+        compare(step(mouse(10)), ["Mouse 10"])
+        compare(step(mouse(9)), [])
+        compare(step(mouse(-1)), [])
+        compare(step([]), [])
+        compare(step(mouse(8)), [])
+        compare(step(mouse(5)), ["Mouse 5"])
+        compare(step(mouse(6)), [])
+        compare(step(mouse(6, true)), [])
+        compare(step(mouse(4)), ["Mouse 4"])
+        // Each side on its own.
+        const buds = (l, r) => [{ id: "p", name: "Buds", icon: "i", battery: Math.min(l, r), charging: false, pods: pods(l, r, "ear", "ear") }]
+        compare(step(buds(10, 40)), ["Buds · left 10"])
+        compare(step(buds(9, 10)), ["Buds · right 10"])
+        compare(L.lowDevices(mouse(3), [], {}).alerts, [])
+    }
+
     function test_netCheck() {
         compare(L.netCheck(0, false), { fails: 1, alert: "" })
         compare(L.netCheck(1, false), { fails: 2, alert: "down" })
@@ -695,28 +791,18 @@ TestCase {
         compare(L.pickLrcRed([], "Bruno Mars", "Finesse", 191000000), "")
     }
 
-    function test_lyric_motion() {
-        const lines = [{ ms: 1000, text: "a" }, { ms: 5000, text: "b" }]
-        compare(L.lyricFocus(lines, 0), -1)
-        // Half-way through its step, 10 ms after the line starts.
-        compare(L.lyricFocus(lines, 1010), -0.5)
-        compare(L.lyricFocus(lines, 3000), 0)
-        compare(L.lyricFocus(lines, 9000), 1)
-        const w = { ms: 1000, end: 2000 }
-        compare(L.wordSweep(500, w), 0)
-        compare(L.wordSweep(1500, w), 0.5)
-        compare(L.wordRise(500, w), 0)
-        compare(L.wordRise(1600, w), 1)
-        compare(L.wordRise(2600, w), 0)
-        compare(L.focusScale(0), 1.1)
-        compare(L.focusScale(-2), 1)
-        compare(L.litAlpha(0), 1)
-        verify(L.unlitAlpha(3) < L.unlitAlpha(1))
-        compare(L.chainDelayMs(5, 2, 3), 285)
-        compare(L.chainDelayMs(20, 2, 3), 570)
-        verify(L.lyricChains(2, 3))
-        verify(!L.lyricChains(-1, 0))
-        verify(!L.lyricChains(2, 10))
+    function test_player_streams() {
+        const chrome = { name: "Playback", client: { name: "Google Chrome" }, properties: { "application.process.binary": "chrome" } }
+        const vlc = { name: "Song", client: { name: "VLC media player (LibVLC 3)" }, properties: { "application.process.binary": "/usr/bin/vlc" } }
+        const spotify = { name: "Spotify", properties: { "application.name": "spotify" } }
+        const all = [chrome, vlc, spotify]
+        compare(L.playerStreams({ desktopEntry: "google-chrome", identity: "Chrome" }, all), [chrome])
+        compare(L.playerStreams({ desktopEntry: "org.videolan.VLC", identity: "VLC media player" }, all), [vlc])
+        compare(L.playerStreams({ desktopEntry: "", identity: "Spotify" }, all), [spotify])
+        compare(L.playerStreams({ desktopEntry: "firefox", identity: "Mozilla Firefox" }, all), [])
+        compare(L.playerStreams(null, all), [])
+        verify(L.ignoresVolume({ identity: "Chrome" }))
+        verify(!L.ignoresVolume({ identity: "Spotify", desktopEntry: "spotify" }))
     }
 
     function test_lyrics_urls() {
@@ -893,120 +979,6 @@ TestCase {
         compare(L.pickCover([{ artistName: "CG5", trackName: "Dancin'", artworkUrl100: art }], "", "Dancin'"), "")
     }
 
-    // Kota Tangerang, Kemenag schedule (bimasislam via api.myquran.com, city 1107), fetched 2026-12-03.
-    function test_prayer_times_kemenag_tangerang_data() {
-        return [
-            { tag: "jan", day: [2026, 0, 15], want: ["04:28", "12:06", "15:30", "18:19", "19:33"] },
-            { tag: "apr", day: [2026, 3, 15], want: ["04:39", "11:57", "15:15", "17:56", "19:05"] },
-            { tag: "jul", day: [2026, 6, 15], want: ["04:45", "12:03", "15:24", "17:57", "19:10"] },
-            { tag: "oct", day: [2026, 9, 15], want: ["04:17", "11:43", "14:48", "17:50", "18:59"] }
-        ]
-    }
-    function test_prayer_times_kemenag_tangerang(data) {
-        const day = Date.UTC(data.day[0], data.day[1], data.day[2]) - 7 * 3600000
-        const t = L.prayerTimes(day, -6.17806, 106.63, 420, "kemenag", [0, 0, 0, 0, 0])
-        compare(t.map(p => p.key), ["subuh", "dzuhur", "ashar", "maghrib", "isya"])
-        for (let i = 0; i < 5; ++i) {
-            const got = new Date(t[i].ms + 7 * 3600000)
-            const mins = got.getUTCHours() * 60 + got.getUTCMinutes()
-            const hm = data.want[i].split(":").map(Number)
-            verify(Math.abs(mins - (hm[0] * 60 + hm[1])) <= 2, t[i].key + " " + mins + " vs " + data.want[i])
-        }
-    }
-
-    function test_prayer_names_follow_method() {
-        const day = Date.UTC(2026, 0, 15) - 7 * 3600000
-        compare(L.prayerTimes(day, -6.18, 106.63, 420, "kemenag", [0, 0, 0, 0, 0]).map(p => p.name), ["Subuh", "Dzuhur", "Ashar", "Maghrib", "Isya"])
-        compare(L.prayerTimes(day, 21.42, 39.83, 180, "mwl", [0, 0, 0, 0, 0]).map(p => p.name), ["Fajr", "Dhuhr", "Asr", "Maghrib", "Isha"])
-    }
-
-    function test_prayer_adjust_moves_one_time() {
-        const day = Date.UTC(2026, 0, 15) - 7 * 3600000
-        const a = L.prayerTimes(day, -6.18, 106.63, 420, "kemenag", [0, 0, 0, 0, 0])
-        const b = L.prayerTimes(day, -6.18, 106.63, 420, "kemenag", [0, 0, 0, 2, 0])
-        compare(b[3].ms - a[3].ms, 120000)
-        compare(b[0].ms, a[0].ms)
-    }
-
-    function test_umm_alqura_isha_is_90_minutes_after_maghrib() {
-        const day = Date.UTC(2026, 0, 15) - 3 * 3600000
-        const t = L.prayerTimes(day, 21.42, 39.83, 180, "umm", [0, 0, 0, 0, 0])
-        compare(t[4].ms - t[3].ms, 90 * 60000)
-    }
-
-    function test_prayer_times_without_location() {
-        compare(L.prayerTimes(Date.UTC(2026, 0, 15), NaN, NaN, 420, "kemenag", [0, 0, 0, 0, 0]), [])
-        compare(L.prayerTimes(Date.UTC(2026, 0, 15), 0, 0, 420, "kemenag", [0, 0, 0, 0, 0]), [])
-    }
-
-    function test_prayer_reminder_every_5_minutes_from_30() {
-        const ms = new Date(2026, 0, 15, 12, 6).getTime()
-        const p = { key: "dzuhur", name: "Dzuhur", ms: ms }
-        const min = 60000
-        compare(L.prayerReminder(p, ms - 30 * min, []).minutes, 30)
-        compare(L.prayerReminder(p, ms - 25 * min + 20000, []).minutes, 25)
-        compare(L.prayerReminder(p, ms - 5 * min, []).minutes, 5)
-        // Between the steps, too early, or at the time itself: nothing.
-        compare(L.prayerReminder(p, ms - 27 * min, []), null)
-        compare(L.prayerReminder(p, ms - 25 * min - 20000, []), null)
-        compare(L.prayerReminder(p, ms - 35 * min, []), null)
-        compare(L.prayerReminder(p, ms, []), null)
-        compare(L.prayerReminder(null, ms, []), null)
-        // Each step once.
-        const r = L.prayerReminder(p, ms - 10 * min, [])
-        compare(L.prayerReminder(p, ms - 10 * min + 15000, [r.id]), null)
-    }
-
-    function test_prayer_due_only_within_the_minute_and_once() {
-        const ms = new Date(2026, 0, 15, 17, 58).getTime()
-        const t = [{ key: "maghrib", name: "Maghrib", ms: ms }]
-        compare(L.prayerDue(t, ms - 1, []), null)
-        compare(L.prayerDue(t, ms, []).key, "maghrib")
-        compare(L.prayerDue(t, ms + 59999, []).key, "maghrib")
-        // Woke up later: no stale alert.
-        compare(L.prayerDue(t, ms + 60000, []), null)
-        compare(L.dayKeyOf(ms), "2026-01-15")
-        compare(L.prayerDue(t, ms + 20000, ["2026-01-15maghrib"]), null)
-    }
-
-    function test_prayer_alert_full_screen() {
-        verify(L.fullScreenAllowed({ kind: "prayer" }, { prayer: true }))
-        verify(!L.fullScreenAllowed({ kind: "prayer" }, { prayer: false }))
-    }
-
-    function test_prayer_times_skip_what_the_sun_never_reaches() {
-        // London, midsummer: the sun never gets 18° below the horizon, so MWL has no Fajr or Isha.
-        const day = Date.UTC(2026, 5, 21) - 60 * 60000
-        const t = L.prayerTimes(day, 51.5, -0.12, 60, "mwl", [0, 0, 0, 0, 0])
-        verify(t.every(p => !isNaN(p.ms)))
-        compare(t.map(p => p.key), ["dzuhur", "ashar", "maghrib"])
-    }
-
-    function test_adzan_for_subuh() {
-        compare(L.adzanFor("subuh", "file:///a.opus", "file:///s.opus"), "file:///s.opus")
-        compare(L.adzanFor("subuh", "file:///a.opus", ""), "file:///a.opus")
-        compare(L.adzanFor("maghrib", "file:///a.opus", "file:///s.opus"), "file:///a.opus")
-        compare(L.adzanFor("subuh", "", "file:///s.opus"), "file:///s.opus")
-        compare(L.adzanFor("dzuhur", "", "file:///s.opus"), "")
-    }
-
-    function test_prayer_method_for_country() {
-        compare(L.prayerMethodFor("ID"), "kemenag")
-        compare(L.prayerMethodFor("my"), "jakim")
-        compare(L.prayerMethodFor("SA"), "umm")
-        compare(L.prayerMethodFor("CA"), "isna")
-        compare(L.prayerMethodFor("FR"), "mwl")
-        compare(L.prayerMethodFor(""), "mwl")
-    }
-
-    function test_next_prayer_rolls_to_tomorrow() {
-        const today = [{ key: "isya", name: "Isya", ms: 1000 }]
-        const tomorrow = [{ key: "subuh", name: "Subuh", ms: 5000 }]
-        compare(L.nextPrayer(today, tomorrow, 500).key, "isya")
-        compare(L.nextPrayer(today, tomorrow, 1000).key, "subuh")
-        compare(L.nextPrayer([], [], 0), null)
-    }
-
     function test_clock_time() {
         const at = (h, m) => new Date(2026, 9, 23, h, m)
         compare(L.clockTime(at(0, 5), false), "00:05")
@@ -1053,5 +1025,85 @@ TestCase {
         compare(L.pickLyricLines([simp, trad], false), simp)
         compare(L.pickLyricLines([null, en], true), en)
         compare(L.pickLyricLines([null, null], true).length, 0)
+    }
+
+    function test_order_keys() {
+        const d = ["a", "b", "c", "d"]
+        compare(L.orderKeys([], d), d)
+        compare(L.orderKeys(["d", "a", "b", "c"], d), ["d", "a", "b", "c"])
+        // Unknown and repeated keys go; a new one follows the one it follows by default.
+        compare(L.orderKeys(["c", "x", "a", "c"], d), ["c", "d", "a", "b"])
+        compare(L.orderKeys("b", d), ["a", "b", "c", "d"])
+    }
+
+    function test_shown_tabs() {
+        const all = L.TAB_KEYS.filter(k => k !== "divider")
+        compare(L.shownTabs([], [], true), all)
+        verify(!L.shownTabs([], [], false).includes("notifications"))
+        compare(L.shownTabs(["system", "home"], ["music", "timer", "gone"], true).slice(0, 3), ["system", "clipboard", "notes"])
+        verify(!L.shownTabs([], "music", true).includes("music"))
+        // Never an empty panel.
+        compare(L.shownTabs([], all, true), ["home"])
+        compare(L.shownTabs([], all.filter(k => k !== "notifications"), false), ["home"])
+        for (const k of all)
+            verify(L.TAB_NAMES[k])
+        verify(L.dividesTabs([], ["home", "todo"]))
+        verify(!L.dividesTabs([], ["home", "music"]))
+        verify(!L.dividesTabs([], ["todo"]))
+    }
+
+    function test_drag_order() {
+        const slots = [{ key: "a", x: 0, w: 100 }, { key: "b", x: 100, w: 30 }, { key: "c", x: 130, w: 30 }]
+        // "h" isn't showing; it stays where it is.
+        const order = ["a", "h", "b", "c"]
+        compare(L.dragOrder(order, slots, "a", 10), order)
+        compare(L.dragOrder(order, slots, "a", 20), ["h", "b", "a", "c"])
+        compare(L.dragOrder(order, slots, "a", 60), ["h", "b", "c", "a"])
+        compare(L.dragOrder(order, slots, "c", 40), ["c", "a", "h", "b"])
+        compare(L.dragOrder(order, slots, "c", 60), ["a", "h", "c", "b"])
+        // Right after passing, the same place doesn't send it back.
+        const after = [{ key: "b", x: 0, w: 30 }, { key: "a", x: 30, w: 100 }, { key: "c", x: 130, w: 30 }]
+        compare(L.dragOrder(["h", "b", "a", "c"], after, "a", 20), ["h", "b", "a", "c"])
+    }
+
+    function test_home_columns() {
+        const std = [["music", "calendar"], ["weather", "upnext"], ["clock", "notifications"]]
+        compare(L.homeColumns([]), std)
+        // A card missing or twice: the default.
+        compare(L.homeColumns(["music", "|", "music", "|"]), std)
+        const moved = L.homeMove(std, "clock", 0, 1)
+        compare(moved, [["music", "clock", "calendar"], ["weather", "upnext"], ["notifications"]])
+        compare(L.homeColumns(L.homeList(moved)), moved)
+        // An empty column survives being saved.
+        const two = L.homeMove(moved, "notifications", 1, 2)
+        compare(L.homeColumns(L.homeList(two)), two)
+    }
+
+    function test_home_widths() {
+        compare(L.homeWidths(L.homeColumns([]), 824, 26, 0), [300, 272, 200])
+        // Two wide columns: all together still fill the panel exactly.
+        const w = L.homeWidths([["music", "weather"], ["calendar", "upnext"], ["clock", "notifications"]], 824, 26, 0)
+        compare(w, [286, 286, 200])
+        const two = L.homeWidths([["music", "calendar"], ["weather", "upnext", "clock", "notifications"], []], 824, 26, 0)
+        compare(two, [413, 385, 0])
+        fuzzyCompare(L.homeWidths([["music", "calendar"], [], ["weather", "upnext", "clock", "notifications"]], 824, 26, 120).reduce((a, b) => a + b, 0), 772, 0.01)
+    }
+
+    function test_key_next() {
+        const r = (x, y, width, height) => ({ x: x, y: y, width: width, height: height })
+        const grid = [r(0, 0, 40, 24), r(40, 0, 40, 24), r(0, 28, 40, 24), r(40, 28, 40, 24)]
+        compare(L.keyNext(grid[0], grid, "right"), 1)
+        compare(L.keyNext(grid[0], grid, "down"), 2)
+        compare(L.keyNext(grid[3], grid, "up"), 1)
+        compare(L.keyNext(grid[3], grid, "left"), 2)
+        compare(L.keyNext(grid[3], grid, "right"), -1)
+        // A row, the button inside it, and the next row.
+        const rows = [r(0, 0, 300, 46), r(274, 22, 20, 20), r(0, 48, 300, 46)]
+        compare(L.keyNext(rows[0], rows, "right"), 1)
+        compare(L.keyNext(rows[1], rows, "left"), 0)
+        compare(L.keyNext(rows[0], rows, "down"), 2)
+        // Too far to the side, unless that's allowed.
+        compare(L.keyNext(r(0, 0, 30, 30), [r(400, 60, 30, 30)], "down"), -1)
+        compare(L.keyNext(r(0, 0, 30, 30), [r(400, 60, 30, 30)], "down", Infinity), 0)
     }
 }

@@ -5,12 +5,19 @@ import "logic.js" as L
 Item {
     id: tape
 
+    // Where the line sits (it may be gliding there).
     property real minutes: 0
+    // The time actually set: drags and scrolls step from it, not from a value still on its way.
+    property real value: minutes
     property bool interactive: false
-    property int minMinutes: 1
-    property int maxMinutes: 180
+    // Picks are in minutes, to the second (1.5 is 1:30).
+    // Down to 0:00; the timer's Start waits until there's time on it.
+    property real minMinutes: 0
+    property real maxMinutes: 180
     readonly property int pxPerMinute: 64
-    signal picked(int minutes)
+    signal picked(real minutes)
+    // The pointer is holding the tape; the numbers then follow it without gliding.
+    readonly property bool dragging: drag.pressed
 
     implicitWidth: 640
     implicitHeight: 56
@@ -82,6 +89,7 @@ Item {
 
     MouseArea {
         id: drag
+        readonly property bool keySkip: true
         anchors.fill: parent
         enabled: tape.interactive
         cursorShape: enabled ? Qt.SizeHorCursor : Qt.ArrowCursor
@@ -89,12 +97,13 @@ Item {
         property real startMinutes: 0
         property int wheelAccum: 0
 
+        // Whole seconds: a drag moves about one second a pixel.
         function clamp(m) {
-            return Math.max(tape.minMinutes, Math.min(tape.maxMinutes, Math.round(m)))
+            return Math.max(tape.minMinutes, Math.min(tape.maxMinutes, Math.round(m * 60) / 60))
         }
         onPressed: mouse => {
             startX = mouse.x
-            startMinutes = tape.minutes
+            startMinutes = tape.value
         }
         onPositionChanged: mouse => tape.picked(clamp(startMinutes - (mouse.x - startX) / tape.pxPerMinute))
         onWheel: wheel => {
@@ -103,7 +112,8 @@ Item {
             const r = L.wheelSteps(wheelAccum, delta)
             wheelAccum = r.accum
             if (r.steps !== 0)
-                tape.picked(clamp(tape.minutes + r.steps))
+                // A minute a step; it doesn't go below a minute, unless a drag already took it there.
+                tape.picked(clamp(Math.max(Math.min(tape.value, 1), tape.value + r.steps)))
         }
     }
 }

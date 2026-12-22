@@ -64,7 +64,7 @@ public:
     Q_INVOKABLE bool dndActive(bool ignoreHolds = false)
     {
         readDnd();
-        return silenced(m_dndCookie, m_trayDnd, m_inhibited, ignoreHolds);
+        return silenced(m_ownDnd, m_trayDnd, m_inhibited, ignoreHolds);
     }
     Q_INVOKABLE void toggleMute();
     Q_INVOKABLE void changeVolume(int deltaPercent);
@@ -88,6 +88,11 @@ public:
     static QString readFile(const QString &path);
     // Filelight on the home folder to see what takes the space, or the file manager without it.
     Q_INVOKABLE void openDiskUsage();
+    // A System Settings page, e.g. kcm_bluetooth or kcm_networkmanagement.
+    Q_INVOKABLE void openSettings(const QString &module);
+    // Power and session, through Plasma so apps get to save first: "shutdown", "reboot", "logout"
+    // or "lock"; "ask" shows Plasma's own confirmation with its countdown (for a plain click).
+    Q_INVOKABLE void power(const QString &action);
     // KWin's picker: the next click anywhere on screen; Escape cancels and nothing is sent.
     Q_INVOKABLE void pickColor();
 
@@ -126,6 +131,7 @@ private:
     bool m_editMode = false;
     bool m_userIdle = false;
     QStringList m_vpns;
+    bool m_ownDnd = false;
     uint m_dndCookie = 0;
     uint m_awakeCookie = 0;
 };

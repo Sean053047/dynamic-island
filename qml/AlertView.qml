@@ -446,37 +446,6 @@ Item {
     }
 
     Row {
-        objectName: "prayerAlert"
-        visible: view.a.kind === "prayer" || view.a.kind === "prayerSoon"
-        anchors.centerIn: parent
-        spacing: 8
-        Kirigami.Icon {
-            anchors.verticalCenter: parent.verticalCenter
-            width: 16
-            height: 16
-            source: "qrc:/data/prayer.svg"
-            color: palette.accent
-            isMask: true
-        }
-        Text {
-            objectName: "prayerAlertName"
-            anchors.verticalCenter: parent.verticalCenter
-            text: view.a.name || ""
-            color: palette.windowText
-            font.pixelSize: 13
-            font.weight: Font.DemiBold
-        }
-        Text {
-            objectName: "prayerAlertTime"
-            anchors.verticalCenter: parent.verticalCenter
-            text: view.a.time || ""
-            color: palette.placeholderText
-            font.pixelSize: 12
-            font.features: { "tnum": 1 }
-        }
-    }
-
-    Row {
         objectName: "numLockAlert"
         visible: view.a.kind === "numlock"
         anchors.centerIn: parent
@@ -599,7 +568,7 @@ Item {
                 elide: Text.ElideRight
             }
             Rectangle {
-                readonly property bool low: view.a.battery >= 0 && view.a.battery <= 15
+                readonly property bool low: !!view.a.low || view.a.battery >= 0 && view.a.battery <= 15
                 visible: view.a.battery >= 0
                 width: chipRow.implicitWidth + 16
                 height: 22
@@ -643,12 +612,12 @@ Item {
             width: 22
             height: 22
             radius: 11
-            color: parent.on ? "#30d158" : palette.button
+            color: view.a.low ? "#ff6b6b" : parent.on ? "#30d158" : palette.button
             Kirigami.Icon {
                 anchors.centerIn: parent
                 width: 12
                 height: 12
-                source: badge.parent.on ? "checkmark-symbolic" : "window-close-symbolic"
+                source: view.a.low ? "battery-caution-symbolic" : badge.parent.on ? "checkmark-symbolic" : "window-close-symbolic"
                 color: badge.parent.on ? "#000000" : palette.placeholderText
                 isMask: true
             }

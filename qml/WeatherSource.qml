@@ -4,8 +4,14 @@ import "weather.js" as W
 QtObject {
     id: source
 
-    // {latitude, longitude, city, country} from the config file, or null to locate by IP.
+    // {latitude, longitude, city, country} from the config file, or null to find the place.
     property var override: null
+    // {latitude, longitude} from the system (DeviceLocation), or null to locate by IP. While
+    // locating, the answer is still on its way and nothing is asked.
+    property var position: null
+    property bool locating: false
+    // The last position that was named, so each refresh doesn't look the same one up again.
+    property var named: null
     property bool fahrenheit: false
     property bool autoRefresh: true
     property var fetch: function(url, done) {
@@ -46,6 +52,8 @@ QtObject {
     readonly property bool retryScheduled: retry.running
 
     onOverrideChanged: refresh()
+    onPositionChanged: refresh()
+    onLocatingChanged: if (!locating) refresh()
     onFahrenheitChanged: refresh()
 
     // Bumped on each refresh; an answer for an older one is dropped. At startup the settings load one
@@ -56,6 +64,12 @@ QtObject {
         const id = ++request
         if (override) {
             loadForecast(override.latitude, override.longitude, override.city, override.country || "", id)
+            return
+        }
+        if (locating)
+            return
+        if (position) {
+            loadPosition(position.latitude, position.longitude, id)
             return
         }
         fetch("https://get.geojs.io/v1/ip/geo.json", function(err, geo) {
@@ -75,6 +89,21 @@ QtObject {
                 if (id === request)
                     loadForecast(lat, lon, W.placeName(err2 ? null : place, geo), cc, id)
             })
+        })
+    }
+
+    function loadPosition(lat, lon, id) {
+        if (named && named.lat === lat && named.lon === lon) {
+            loadForecast(lat, lon, named.name, named.country, id)
+            return
+        }
+        fetch(W.placeUrl(lat, lon), function(err, place) {
+            if (id !== request)
+                return
+            // Without a name the forecast is still right; the name is tried again next time.
+            if (!err && place)
+                named = { lat: lat, lon: lon, name: W.districtName(place), country: place.countryCode || "" }
+            loadForecast(lat, lon, err ? "" : W.districtName(place), !err && place && place.countryCode || country, id)
         })
     }
 

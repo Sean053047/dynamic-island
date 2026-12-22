@@ -2,25 +2,29 @@ import QtQuick
 import QtQuick.Controls as QQC
 import org.kde.kirigami as Kirigami
 
-// Connected Bluetooth devices and their battery, shown from the Bluetooth quick button.
-QQC.Popup {
+// Paired Bluetooth devices, shown from the Bluetooth quick button (right-click): click one to
+// connect it, or a connected one to disconnect it. Connected ones show their battery.
+PanelMenu {
     id: popup
 
-    // [{name, icon, battery (-1 unknown)}] from BluetoothWatcher.
+    // [{path, name, icon, connected, battery (-1 unknown)}] from BluetoothWatcher.paired.
     property var devices: []
+    // The path being connected or disconnected; its row says so and the others wait.
+    property string busy: ""
+    property bool powered: true
+    // The last thing that went wrong, shown under the list.
+    property string message: ""
+    signal connectRequested(string path)
+    signal disconnectRequested(string path)
+    signal powerRequested()
+    signal settingsRequested()
 
     padding: 12
-    width: 260
-    modal: false
-    closePolicy: QQC.Popup.CloseOnEscape | QQC.Popup.CloseOnPressOutside
-    background: Rectangle {
-        radius: 14
-        color: palette.alternateBase
-        border.color: palette.dark
-    }
+    width: 280
+    onAboutToShow: message = ""
 
     contentItem: Column {
-        spacing: 8
+        spacing: 6
         Text {
             text: "BLUETOOTH DEVICES"
             color: palette.placeholderText
@@ -29,70 +33,141 @@ QQC.Popup {
             font.letterSpacing: 0.6
         }
         Text {
+            objectName: "btOff"
+            visible: !popup.powered
+            text: "Bluetooth is off"
+            color: palette.placeholderText
+            font.pixelSize: 12
+        }
+        Text {
             objectName: "btNone"
-            visible: popup.devices.length === 0
-            text: "No devices connected"
+            visible: popup.powered && popup.devices.length === 0
+            text: "No paired devices"
             color: palette.placeholderText
             font.pixelSize: 12
         }
         Repeater {
-            model: popup.devices
-            delegate: Row {
+            model: popup.powered ? popup.devices : []
+            delegate: Rectangle {
+                id: row
                 required property var modelData
                 required property int index
+                readonly property bool busy: popup.busy === modelData.path
                 objectName: "btDevice" + index
                 width: popup.availableWidth
-                spacing: 10
+                height: 40
+                radius: 8
+                color: rowArea.containsMouse && popup.busy === "" ? palette.button : "transparent"
+
                 Kirigami.Icon {
+                    id: icon
+                    anchors.left: parent.left
+                    anchors.leftMargin: 6
                     anchors.verticalCenter: parent.verticalCenter
                     width: 18
                     height: 18
-                    source: modelData.icon || "bluetooth"
+                    source: row.modelData.icon || "bluetooth"
                     fallback: "bluetooth"
-                    color: palette.windowText
+                    color: row.modelData.connected ? palette.accent : palette.windowText
                     isMask: true
                 }
                 Column {
-                    width: parent.width - 28
-                    spacing: 4
+                    anchors.left: icon.right
+                    anchors.leftMargin: 10
+                    anchors.right: parent.right
+                    anchors.rightMargin: 6
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 3
                     Item {
                         width: parent.width
                         height: nameText.implicitHeight
                         Text {
                             id: nameText
-                            width: parent.width - batteryText.implicitWidth - 8
-                            text: modelData.name
+                            width: parent.width - stateText.implicitWidth - 8
+                            text: row.modelData.name
                             color: palette.windowText
                             font.pixelSize: 13
-                            font.weight: Font.DemiBold
+                            font.weight: row.modelData.connected ? Font.DemiBold : Font.Normal
                             elide: Text.ElideRight
                         }
                         Text {
-                            id: batteryText
-                            objectName: "btBattery" + index
+                            id: stateText
+                            objectName: "btBattery" + row.index
                             anchors.right: parent.right
-                            text: modelData.battery >= 0 ? modelData.battery + "%" : "—"
-                            color: modelData.battery >= 0 && modelData.battery <= 15 ? "#ff6b6b" : palette.placeholderText
+                            text: row.busy ? (row.modelData.connected ? "Disconnecting…" : "Connecting…")
+                                : !row.modelData.connected ? "Connect"
+                                : row.modelData.battery >= 0 ? row.modelData.battery + "%" : "Connected"
+                            color: !row.busy && row.modelData.connected && row.modelData.battery >= 0 && row.modelData.battery <= 15 ? "#ff6b6b"
+                                 : !row.busy && !row.modelData.connected ? palette.accent : palette.placeholderText
                             font.pixelSize: 12
                             font.features: { "tnum": 1 }
                         }
                     }
-                    // How full, when the device says.
+                    // How full, when a connected device says.
                     Rectangle {
-                        visible: modelData.battery >= 0
+                        visible: row.modelData.connected && row.modelData.battery >= 0
                         width: parent.width
                         height: 3
                         radius: 1.5
                         color: palette.button
                         Rectangle {
-                            width: parent.width * Math.max(0, Math.min(100, modelData.battery)) / 100
+                            width: parent.width * Math.max(0, Math.min(100, row.modelData.battery)) / 100
                             height: parent.height
                             radius: parent.radius
-                            color: modelData.battery <= 15 ? "#ff6b6b" : "#30d158"
+                            color: row.modelData.battery <= 15 ? "#ff6b6b" : "#30d158"
                         }
                     }
                 }
+                MouseArea {
+                    id: rowArea
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    enabled: popup.busy === ""
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        popup.message = ""
+                        if (row.modelData.connected)
+                            popup.disconnectRequested(row.modelData.path)
+                        else
+                            popup.connectRequested(row.modelData.path)
+                    }
+                }
             }
+        }
+        Text {
+            objectName: "btMessage"
+            visible: popup.message !== ""
+            width: popup.availableWidth
+            text: popup.message
+            color: "#ff6b6b"
+            font.pixelSize: 12
+            wrapMode: Text.Wrap
+        }
+        Row {
+            spacing: 14
+            topPadding: 2
+            LinkText {
+                objectName: "btPower"
+                visible: !popup.powered
+                text: "Turn on"
+                onClicked: popup.powerRequested()
+            }
+            LinkText {
+                objectName: "btSettings"
+                text: "Bluetooth settings…"
+                onClicked: popup.settingsRequested()
+            }
+        }
+    }
+
+    component LinkText: Text {
+        signal clicked()
+        color: palette.accent
+        font.pixelSize: 12
+        MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: parent.clicked()
         }
     }
 }

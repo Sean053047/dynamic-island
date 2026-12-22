@@ -33,6 +33,8 @@ makedepends=(
   'qt6-shadertools'
 )
 optdepends=(
+  'geoclue: weather for your exact location'
+  'qt6-positioning: weather for your exact location'
   'wireplumber: the volume quick button (wpctl)'
   'networkmanager: the Wi-Fi quick button (nmcli)'
   'bluez-utils: the Bluetooth quick button (bluetoothctl)'

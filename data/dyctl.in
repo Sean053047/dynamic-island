@@ -3,6 +3,7 @@
 set -u
 
 BIN="@BIN@"
+RULES="@RULES@"
 LOG_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/dynamic-island"
 LOG="$LOG_DIR/dynamic-island.log"
 
@@ -16,6 +17,8 @@ Usage: dyctl [command] [options]
   status        Say whether it's running, and its process id
   run [args]    Run it in this terminal, e.g. "dyctl run --trace"
   log           Follow its log ($LOG)
+  logitech      Let it read the battery of a mouse or keyboard on a Logi Bolt receiver
+                (adds a udev rule, so it asks for your password)
   help          Show this
 
 With no command, the same as "on".
@@ -70,6 +73,11 @@ stop() {
     done
     if running; then
         kill -KILL $(pids) 2>/dev/null
+        # Wait until it's really gone, so "restart" doesn't find it still there and skip the start.
+        for i in $(seq 1 20); do
+            running || break
+            sleep 0.1
+        done
         echo "Dynamic Island didn't quit in 5 seconds and was killed."
     else
         echo "Dynamic Island stopped."
@@ -90,6 +98,19 @@ status() {
     fi
 }
 
+# The rule opens only the receiver's own part, not the ones that carry key presses.
+logitech() {
+    local to="/etc/udev/rules.d/$(basename "$RULES")"
+    if [ ! -r "$RULES" ]; then
+        echo "Can't find $RULES; is the island installed?" >&2
+        return 1
+    fi
+    sudo install -m 644 "$RULES" "$to" &&
+        sudo udevadm control --reload &&
+        sudo udevadm trigger --action=change --subsystem-match=hidraw &&
+        echo "Done: $to. To undo it, delete that file and plug the receiver in again."
+}
+
 cmd="${1:-on}"
 [ $# -gt 0 ] && shift
 case "$cmd" in
@@ -98,6 +119,7 @@ case "$cmd" in
     restart) stop && start "$@" ;;
     status) status ;;
     run) exec "$BIN" "$@" ;;
+    logitech) logitech ;;
     log) exec tail -n 50 -F "$LOG" ;;
     help | -h | --help) usage ;;
     *)

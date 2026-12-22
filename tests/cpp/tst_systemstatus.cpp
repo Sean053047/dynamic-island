@@ -1,12 +1,23 @@
 #include "systemstatus.h"
 
+#include <QSignalSpy>
+#include <QTemporaryDir>
 #include <QTest>
 
 class TestSystemStatus : public QObject
 {
     Q_OBJECT
 
+    QTemporaryDir m_config;
+
 private Q_SLOTS:
+    void initTestCase()
+    {
+        // Away from the real session: no do not disturb there, and no writes to Plasma's settings.
+        qputenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent");
+        qputenv("XDG_CONFIG_HOME", m_config.path().toUtf8());
+    }
+
     void testParseWpctl()
     {
         QCOMPARE(SystemStatus::parseWpctlVolume(QStringLiteral("Volume: 0.45\n")), std::make_optional(std::pair{45, false}));
@@ -97,6 +108,23 @@ private Q_SLOTS:
         QVERIFY(SystemStatus::silenced(false, true, false, true));
         QVERIFY(SystemStatus::silenced(true, false, false, true));
         QVERIFY(!SystemStatus::silenced(false, false, false, false));
+    }
+
+    void testDndWithoutPlasmasNotifications()
+    {
+        // A panel without a system tray has no notification service: the button still works at once.
+        SystemStatus status;
+        QSignalSpy changed(&status, &SystemStatus::changed);
+        status.setDnd(true);
+        QCOMPARE(changed.count(), 1);
+        QVERIFY(status.property("dnd").toBool());
+        QVERIFY(status.dndActive(true));
+        // The failed answer doesn't switch it off again.
+        QTest::qWait(300);
+        QVERIFY(status.property("dnd").toBool());
+        status.setDnd(false);
+        QVERIFY(!status.property("dnd").toBool());
+        QVERIFY(!status.dndActive());
     }
 
     void testDndUntil()

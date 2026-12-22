@@ -24,9 +24,23 @@ function nextHours(hourly, count) {
     return out
 }
 
-// Reverse geocoding for an IP location that came without a city (BigDataCloud's keyless lookup).
+// Reverse geocoding, for the system's location or an IP location that came without a city (BigDataCloud's keyless lookup).
 function placeUrl(lat, lon) {
     return "https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=" + lat + "&longitude=" + lon + "&localityLanguage=en"
+}
+
+// A location from the system, fit for the weather: rounded to about 1 km, so the exact spot is
+// never sent. Null when it's off by more than 5 km (then it's likely only the IP address again) or over an hour old.
+function devicePosition(lat, lon, accuracy, time, now) {
+    if (isNaN(lat) || isNaN(lon) || !(accuracy <= 5000) || !(now - time < 3600000))
+        return null
+    return { latitude: Math.round(lat * 100) / 100, longitude: Math.round(lon * 100) / 100 }
+}
+
+// The name for an exact position: the district says more than the city it's part of.
+function districtName(place) {
+    const p = place || {}
+    return p.locality || p.city || p.principalSubdivision || p.countryName || ""
 }
 
 // The best name for a place: the lookup's city or locality, else the IP location's region or country.

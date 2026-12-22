@@ -63,17 +63,30 @@ cd build && ctest
 
 | Do this | What happens |
 |---|---|
-| Click the pill, or press Meta+Shift+N | Opens the panel |
-| Press Meta+Shift+N again, or Esc | Closes the panel |
-| Press Meta+N | Shows the pill for a few seconds, even if it is folded away; press it again to fold it away now |
+| Click the pill, or press Meta+Ctrl+N | Opens the panel |
+| Press Meta+Ctrl+N again, or Esc | Closes the panel |
+| Press Meta+N | Shows the pill for a few seconds (Settings → Behaviour → Show for a moment), even if it is folded away; press it again to fold it away now |
 | Point at the pill | Shows the song title and a seek bar you can drag |
 | Scroll on the pill | Changes the volume, or the minutes left while the timer shows |
 | Middle-click the pill | Plays or pauses |
 | Swipe on the touchpad | Switches between music and the timer |
 | Right-click the pill | Quick menu: pause notifications for an hour, start a 5, 10 or 25 minute timer, hide the island for an hour, open Settings |
-| Press Meta+Shift+V | Opens clipboard history with the search box ready |
+| Press Meta+Ctrl+V | Opens clipboard history with the search box ready |
 
-When you open the panel with Meta+Shift+N, the keyboard works too: 1 to 9 or Tab switch tabs, Space plays or pauses, and ← and → seek 5 seconds.
+When you open the panel with Meta+Ctrl+N or a click, the keyboard works too:
+
+| Key | What it does |
+| --- | --- |
+| ← → | Move along the tabs, which open as you go, from Home to the colour picker |
+| Tab | Go to the buttons on the right (power, quick buttons, settings), one button at a time, then back to the open tab; Shift+Tab goes the other way |
+| ↓ | Go into the open tab, or the list opened from a button. In Notes it starts typing; Esc stops |
+| ↑ ↓ ← → in a tab | Move to the nearest button; ↑ from the first one goes back to the top. On a volume slider ← → change it |
+| Enter, Shift+Enter | Click, right-click what the ring is on, or what the mouse points at if you moved it last (the power and quick buttons have right-click lists). On a text box Enter starts typing, ↑ or ↓ leaves it |
+| 1 to 9 | Switch tabs |
+| Ctrl+← Ctrl+→ | Move the tab or quick button under the ring one place |
+| Space | Play or pause |
+| Shift+← Shift+→ | Seek 5 seconds |
+| Esc | Close the open list, then the panel |
 
 You can change both shortcuts in System Settings → Shortcuts → Dynamic Island. To use Meta+V for clipboard history, first take Meta+V off Plasma's own clipboard popup there.
 
@@ -85,7 +98,7 @@ You can change both shortcuts in System Settings → Shortcuts → Dynamic Islan
 - **Headphones:** when headphones or Bluetooth audio disconnect, music pauses instead of carrying on out of the speakers. Turn it off in Settings → Behaviour.
 - **Timer:** the countdown. When music plays too, the pill takes turns between them.
 - **Downloads and copies:** while a download, copy or extraction runs, the pill shows the file name (or "3 jobs"), the total percent and a thin line filling along the bottom. Point at it to see each job and its time left. On the music and timer turns, a small blue chip shows jobs are still running.
-- **When nothing is going on:** either a glance or an animation. A glance shows the next thing worth knowing: an event starting soon, low battery on the laptop or a Bluetooth device, your next To-Do task (with a circle to tick it off), the time, the weather, or how many system updates are waiting. The updates count is off by default; click it to see the packages and update them in a terminal. The animations are aurora, wave, fireflies, a pixel cat, or your own GIF or WebP.
+- **When nothing is going on:** either a glance or an animation. A glance shows the next thing worth knowing: an event starting soon, low battery on the laptop or a wireless device, your next To-Do task (with a circle to tick it off), the time, the weather, or how many system updates are waiting. The updates count is off by default; click it to see the packages and update them in a terminal. The animations are aurora, wave, fireflies, a pixel cat, or your own GIF or WebP.
 - **Battery:** point at the battery ring to see the charge, whether it's charging, and the time until full or empty.
 - **Missed notifications:** an amber bell counts the ones you haven't looked at yet. Click it to open them.
 
@@ -96,6 +109,7 @@ Short alerts pop up in the pill for:
 - Volume, brightness, and Caps Lock or Num Lock. These replace Plasma's on-screen box.
 - Notifications. These replace Plasma's popups. Click one to open its app, or use the app's own buttons (Mark as read, Accept, ...) right on the alert. Typed replies still go through Plasma's popup, because only Plasma can deliver them to the app.
 - Downloads and copies finishing or failing. Click a finished one to open its folder.
+- The battery of a connected device getting low: at 10% and at 5%, or the percentages you set in Settings → Alerts (`lowLevels` under `[devices]`). Each is told once until the device is charged, and each AirPod counts by itself.
 - An app starting to use the microphone or camera, a Bluetooth device connecting, and the charger being plugged in or out.
 - The internet going down while Wi-Fi is on, and coming back. Once a minute the island loads Arch's small NetworkManager test page (ping.archlinux.org) to tell.
 - A calendar event 5 minutes before it starts. Click it to join when the event has a Meet, Zoom or Teams link.
@@ -110,20 +124,49 @@ Over a full-screen game or film, alerts still show for a moment. Notifications o
 
 ### Panel tabs
 
-- **Home:** today's prayer times (if turned on), music, the month calendar, weather for the next few hours, upcoming events and the timer. Click a day in the calendar to see its events; public holidays are orange and festivals have an orange dot. Click the weather for the full forecast on weather.com. Events with a Meet, Zoom or Teams link get a Join button.
-- **Music:** the cover with a soft colour glow, seeking, shuffle, repeat and player volume. With more than one player open, pick which one the island follows. The lyrics button shows synced lyrics; click a line to jump to it. The level bars, seek bars and a thin edge on the pill can take the cover's main colour (Settings → Look).
+- **Home:** music, the month calendar, weather for the next few hours, upcoming events and the timer. Click a day in the calendar to see its events; public holidays are orange and festivals have an orange dot. Click the weather for the full forecast on weather.com. Events with a Meet, Zoom or Teams link get a Join button.
+- **Music:** the cover's colours over the whole panel below the tabs, seeking, shuffle, repeat and player volume. With more than one player open, pick which one the island follows. The volume is the app's own, the same one as on the Sound mixer; a browser's can only be changed while it plays. When the song has lyrics they scroll along in a dark box beside the player, the line being sung in white. Click a line, or pick one with the arrow keys and press Enter, to jump the song there; scrolling by hand holds the page for a few seconds. The lyrics button turns the box on and off, and so does Settings → Behaviour. The level bars, seek bars and a thin edge on the pill can take the cover's main colour (Settings → Look).
 - **Timer:** drag the minute tape or pick a preset, or start a Pomodoro (25 minutes of focus, 5 minute breaks, a long break every fourth). The pill's countdown is red while you focus and green on a break.
-- **Sound mixer:** output and input devices, mic level, and volume for each app.
+- **Sound mixer:** output and input devices, and volume for each app.
 - **Notifications:** the saved ones from the last 7 days, grouped by app, with new ones marked. Click one to open its app. In Settings you choose how long they're kept and which kinds and apps are saved.
 - **To-Do:** add tasks, tick them off and clear the done ones.
 - **System:** how busy the processor is and how hot (a one minute graph), memory, graphics, drive space, battery, network speed, and the three apps using the most. Stop closes an app the normal way, after asking. It reads nothing while the tab is closed.
-- **The `⋯` menu:** clipboard history, notes, a shelf for dragged files, quick links to sites and folders, and a colour picker.
+- **Tools, each with its own tab:** clipboard history, notes, a shelf for dragged files, quick links to sites and folders, and a colour picker.
 
 Deleting a note, clipboard item or task shows Undo for a few seconds.
 
+Turn off the tabs you don't use in Settings → Panel. They leave the row and the keyboard skips them, but they keep their content, and a file dropped on the island or the clipboard shortcut still opens theirs. With Home off, the panel opens on your first tab.
+
+### Rearranging
+
+Hold down a tab or a quick button, or right-click the settings button, to rearrange the open panel. Then drag tabs and quick buttons along their row, and the cards on Home up, down or into another column; a column left empty gives its room to the others. Every drop is saved. Reset goes back to the default order; Done or Esc ends it.
+
+### Devices
+
+The Devices tab shows the battery of every wireless device that's connected. One gets the whole tab, more share it, and the names on top pick one to see alone.
+
+- **AirPods:** one picture of both sides and the case. Two arcs in the accent color mark the ones in your ear; the ones you put back slide into the case. The battery of each is below it. When the case doesn't tell its battery, its last known level shows, paler. The single number on the quick button is the emptier of the earbuds in use.
+- **Mouse or keyboard on a Logi Bolt receiver:** this needs permission to read the receiver. Run `dyctl logitech` once; it asks for your password to add a udev rule for that receiver only.
+- **Other Bluetooth devices:** if they share their battery with Bluetooth.
+
+With one device showing (pick its name, or click its card), its settings are beside it. Only the ones the device says it has are there:
+
+- **AirPods:** noise control, adaptive strength, conversation awareness, personalized volume, noise cancelling with one AirPod, pausing when you fall asleep, tone volume, press speed, and press and hold time. The AirPods keep these.
+- **Logitech mice:** pointer speed and what the buttons do. A mouse forgets these when it's switched off, so the island keeps them (`mice` under `[devices]`) and puts them back when it comes on.
+
+To stop the island from asking AirPods and the receiver, turn it off in Settings → Alerts (`read` under `[devices]`).
+
 ### Quick buttons
 
-The panel has buttons for battery, volume, Wi-Fi, Bluetooth (with a badge for a connected device's battery), do not disturb, keeping the screen awake, screenshot and lock. They use `wpctl`, `nmcli`, `bluetoothctl`, `spectacle` and `loginctl`.
+The panel has buttons for battery, the battery of a connected device, volume, Wi-Fi, Bluetooth (with a badge for a connected device's battery), do not disturb, keeping the screen awake, screenshot and lock. They use `wpctl`, `nmcli`, `bluetoothctl`, `spectacle` and `loginctl`.
+
+Do not disturb keeps notification, finished-job and calendar pop-ups away until you turn it off. Notifications are still saved in the Notifications tab, and Plasma's own pop-ups go quiet too. Notifications only reach the island while Plasma's notification service runs, which needs a system tray or the Notifications widget in a panel or on the desktop.
+
+Click Wi-Fi or Bluetooth to turn it on or off. Right-click one of these for a list:
+
+- **Wi-Fi:** the networks in range. Click a saved or open one to connect; a new secured one asks for its password in the list. Work or school networks (802.1X) and WEP open Wi-Fi settings instead.
+- **Device battery:** the connected devices; the one you pick is what the button shows. A click opens the Devices tab.
+- **Bluetooth:** your paired devices. Click one to connect it, or a connected one to disconnect it. Pair new devices in Bluetooth settings, linked from the list.
 
 ### Look
 
@@ -133,7 +176,7 @@ The panel has buttons for battery, volume, Wi-Fi, Bluetooth (with a badge for a 
 
 ## Settings
 
-Open Settings with the gear button in the panel. It covers style and accent colour, sizes, a 12-hour clock, behaviour, which alerts to show, the idle pill, calendars, weather, quick buttons and quick links.
+Open Settings with the gear button in the panel. It covers style and accent colour, sizes, a 12-hour clock, behaviour, which alerts to show, the idle pill, calendars, weather, the panel's tabs and quick buttons, and quick links.
 
 ### Calendar
 
@@ -142,24 +185,40 @@ Open Settings with the gear button in the panel. It covers style and accent colo
 
 ### Weather
 
-Weather comes from [Open-Meteo](https://open-meteo.com). Your location is found from your IP address through geojs.io, or you can set a city in Settings. If the IP lookup gives no city name, the place is named from its coordinates through BigDataCloud.
+Weather comes from [Open-Meteo](https://open-meteo.com). The place is found in this order:
 
-### Prayer times
+1. A city you set in Settings, if you set one.
+2. The system's location service, [GeoClue](https://gitlab.freedesktop.org/geoclue/geoclue). It may send the Wi-Fi networks around you to its location provider ([BeaconDB](https://beacondb.net) unless your system is set up differently). The island rounds the answer to about 1 km before sending it to Open-Meteo for the forecast and to BigDataCloud for the place's name. Answers off by more than 5 km are not used. Turn this off in Settings → Weather.
+3. Your IP address, through geojs.io. This can be a town or more off. If it gives no city name, the place is named from its coordinates through BigDataCloud.
 
-- Off by default. Turn them on in Settings → Prayer times.
-- They're worked out on your computer from the weather location, with no extra service.
-- The method follows your country: Kemenag in Indonesia, JAKIM in Malaysia, MUIS in Singapore, Umm al-Qura in Saudi Arabia, and so on, with Muslim World League elsewhere. You can also pick one yourself, and move each prayer a few minutes to match your mosque.
-- From half an hour before each prayer, a short reminder pops up every 5 minutes. An alert comes at the prayer time.
-- The call to prayer has its own switch, also off by default. While it plays, the alert stays; click the alert to stop the sound. The built-in recording is [Beautiful adhan](https://commons.wikimedia.org/wiki/File:Beautiful_adhan.ogg) by Adam-synagda (CC0), with the voice lightly brought forward. "Use my own…" plays an MP3, OGG, Opus, FLAC or WAV file of your choice instead, and Subuh can have its own.
+GeoClue needs the `geoclue` and `qt6-positioning` packages (on Ubuntu `geoclue-2.0` and `qml6-module-qtpositioning`); without them the IP address is used. The system may ask whether the island can see your location. To allow it for good, put this in `/etc/geoclue/conf.d/dynamic-island.conf`:
+
+```ini
+[dynamic-island]
+allowed=true
+system=false
+users=
+```
 
 ### Lyrics and missing covers
 
-- Lyrics come from [BetterLyrics](https://lyrics-api.boidu.dev) and [lrc.red](https://lrc.red), which time each word. If none of them has the song, [LRCLIB](https://lrclib.net) is asked. They're only asked while lyrics are on screen, and they get the artist, title, album and length. Turn lyrics, any one source, or the pill's lyric line off in Settings → Behaviour.
+- Lyrics come from [BetterLyrics](https://lyrics-api.boidu.dev) and [lrc.red](https://lrc.red), which time each word. If none of them has the song, [LRCLIB](https://lrclib.net) is asked. They're only asked while lyrics are on screen, and they get the artist, title, album and length. Turn lyrics, any one source, the box on the Music tab, or the pill's lyric line off in Settings → Behaviour.
 - Browsers often leave out the cover of a song you skip to. When one is missing, the island looks the song up on the iTunes Search API, sending only the artist and title. Turn this off in Settings → Behaviour.
 
 ## Where things are stored
 
 - Settings: `~/.config/dynamic-island.conf` (only you can read it, since it can hold calendar addresses)
+  - The order you drag things into is kept in its `[layout]` section and used again at every start. You can also write it yourself: stop the island (`dyctl off`), edit, then start it (`dyctl on`). Keys you leave out go to their usual place, and an empty value means the default order:
+
+    ```ini
+    [layout]
+    tabs=home, music, timer, mixer, notifications, divider, todo, devices, system, clipboard, notes, shelf, links, color
+    # tabs to leave out
+    hiddenTabs=shelf, color
+    buttons=battery, device, volume, wifi, bluetooth, dnd, awake, screenshot, lock
+    # Home's three columns, with | between them; every card once
+    home=music, calendar, |, weather, upnext, |, clock, notifications
+    ```
 - Clipboard history: `~/.local/share/dynamic-island/clipboard`
 - Notes: `~/.local/share/dynamic-island/notes`, one text file per note
 - To-Do list: `~/.local/share/dynamic-island/todo.json`
