@@ -52,6 +52,10 @@ Item {
     property string tab: "home"
     // Esc closes the panel. A focused search box handles its own Esc first.
     signal closeRequested()
+    // P keeps the panel open, or lets it go.
+    signal pinRequested()
+    // Files are being dragged over the shelf.
+    readonly property bool dragOver: shelfLoader.item !== null && shelfLoader.item.dragOver
     focus: true
     // Esc closes an open list first, then the panel.
     Keys.onEscapePressed: {
@@ -400,6 +404,9 @@ Item {
             if (panel.inText)
                 panel.forceActiveFocus()
             panel.tabCursor(event.key === Qt.Key_Backtab || !!(event.modifiers & Qt.ShiftModifier))
+            event.accepted = true
+        } else if (event.key === Qt.Key_P && event.modifiers === Qt.NoModifier && !panel.inText) {
+            panel.pinRequested()
             event.accepted = true
         } else if (event.key === Qt.Key_Space && panel.player) {
             panel.player.PlayPause()
@@ -1420,6 +1427,7 @@ Item {
             }
         }
         Loader {
+            id: shelfLoader
             objectName: "shelfTab"
             anchors.fill: parent
             active: panel.tab === "shelf"

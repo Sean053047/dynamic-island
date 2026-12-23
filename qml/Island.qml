@@ -241,8 +241,41 @@ Item {
         alertTimer.interval = ms
         alertTimer.restart()
     }
-    // The panel stays open until it's folded back with Esc or its shortcut, wherever the pointer or
-    // the keyboard goes meanwhile.
+    // Using another window folds the panel back (focusLeft), wherever it was opened from. Not when it's
+    // pinned, nor on the Shelf tab: picking up a file to put there is using another window.
+    property bool pinned: false
+    signal pinPicked(bool on)
+    property real openedAt: 0
+    function focusLeft() {
+        keyboardAway = true
+        // Right after it opened, that's KWin settling who has the keyboard, not the user.
+        if (open && !pinned && Date.now() - openedAt > 300 && !(panelLoader.item && panelLoader.item.tab === "shelf"))
+            open = false
+    }
+    // Files dragged onto the island open its shelf to drop them in. Dragged off again, it closes.
+    // edgeDrag: they're on the strip at the top edge (set by the window, which owns it).
+    property bool edgeDrag: false
+    property bool openedByDrag: false
+    readonly property bool dragOver: edgeDrag || islandDrop.containsDrag || (panelLoader.item !== null && panelLoader.item.dragOver)
+    Timer {
+        // A drag passing by doesn't open it.
+        interval: 150
+        running: island.dragOver && (!island.open || (panelLoader.item !== null && panelLoader.item.tab !== "shelf"))
+        onTriggered: {
+            if (island.open) {
+                panelLoader.item.tab = "shelf"
+                return
+            }
+            island.requestedTab = "shelf"
+            island.open = true
+            island.openedByDrag = true
+        }
+    }
+    Timer {
+        interval: 700
+        running: island.openedByDrag && !island.dragOver && !island.pinned
+        onTriggered: island.open = false
+    }
     property bool openedByKeyboard: false
     // Opened with a click on the pill: the keyboard works at once too (← → switch tabs). Not when
     // it opens on hover, which mustn't take the keyboard from the app being typed in.
@@ -317,12 +350,14 @@ Item {
         if (!open) {
             panelDrawn = false
             panelClip.frames = 0
+            openedByDrag = false
             openedByKeyboard = false
             openedByClick = false
         }
         keyboardAway = false
         openedInFront = open && coveredByFullScreen
         if (open) {
+            openedAt = Date.now()
             startTab = firstTab()
             alert = null
             menuOpen = false
@@ -342,6 +377,7 @@ Item {
     property var cameraApps: []
     // File URLs dropped on the island, held until dragged out or removed.
     property var shelf: []
+    onShelfChanged: openedByDrag = false
     property var links: []
     property var colors: []
     signal colorPickRequested()
@@ -1496,8 +1532,9 @@ Item {
     }
 
     DropArea {
+        id: islandDrop
         anchors.fill: parent
-        onEntered: drag => drag.accepted = drag.hasUrls && !island.open
+        onEntered: drag => drag.accepted = drag.hasUrls
         onDropped: drop => island.addToShelf(drop.urls.map(u => String(u)))
     }
 
@@ -1581,6 +1618,7 @@ Item {
                 edgeRadius: notch.r
                 songClock: island.songClock
                 onCloseRequested: island.open = false
+                onPinRequested: island.pinPicked(!island.pinned)
                 showJoin: island.glances.meetings !== false
                 onLinkRequested: url => {
                     island.open = false
@@ -1684,5 +1722,48 @@ Item {
             anchors.fill: parent
             onClicked: island.open = false
         }
+    }
+
+    // Keeps the panel open while other windows are used. Beside the bar, and there for as long as it's on.
+    Item {
+        objectName: "pinButton"
+        readonly property bool shown: island.mode === "open" && island.panelDrawn && (island.pinned || foldHandle.shown || pinArea.containsMouse)
+        anchors.left: foldHandle.horizontalCenter
+        anchors.leftMargin: 56
+        anchors.bottom: parent.bottom
+        width: 40
+        height: island.panelBottom
+        enabled: shown
+        visible: opacity > 0
+        opacity: shown ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: 150 } }
+        Rectangle {
+            anchors.centerIn: parent
+            width: 32
+            height: parent.height - 2
+            radius: height / 2
+            color: island.palette.brightText
+            opacity: pinArea.containsMouse ? 0.15 : 0
+        }
+        Kirigami.Icon {
+            anchors.centerIn: parent
+            width: 16
+            height: 16
+            source: "window-pin"
+            fallback: "pin"
+            isMask: true
+            color: island.pinned ? island.palette.accent : island.palette.brightText
+            opacity: island.pinned || pinArea.containsMouse ? 1 : 0.7
+        }
+        MouseArea {
+            id: pinArea
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: island.pinPicked(!island.pinned)
+        }
+        QQC.ToolTip.visible: pinArea.containsMouse
+        QQC.ToolTip.text: "Keep open while using other windows (P)"
+        QQC.ToolTip.delay: 500
     }
 }

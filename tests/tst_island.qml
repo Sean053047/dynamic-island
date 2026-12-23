@@ -2450,6 +2450,70 @@ Item {
             tryCompare(clip, "opacity", 1)
         }
 
+        function test_using_another_window_folds_the_panel() {
+            const { island } = make()
+            const open = tab => {
+                island.open = false
+                island.requestedTab = tab
+                island.open = true
+                opened(island)
+                island.openedAt = 0
+            }
+            open("home")
+            island.focusLeft()
+            verify(!island.open)
+            // Just opened: not the user's doing.
+            island.open = true
+            island.focusLeft()
+            verify(island.open)
+            open("shelf")
+            island.focusLeft()
+            verify(island.open)
+            // The pin keeps any tab.
+            open("home")
+            const pin = findChild(island, "pinButton")
+            verify(!pin.shown)
+            island.pinPicked.connect(on => island.pinned = on)
+            keyClick(Qt.Key_P)
+            verify(island.pinned)
+            verify(pin.shown)
+            island.focusLeft()
+            verify(island.open)
+            tryCompare(pin, "opacity", 1)
+            mouseClick(pin)
+            verify(!island.pinned)
+            island.focusLeft()
+            verify(!island.open)
+        }
+
+        function test_dragged_files_open_the_shelf() {
+            const { island } = make()
+            island.edgeDrag = true
+            tryCompare(island, "open", true)
+            opened(island)
+            compare(findChild(island, "homePanel").tab, "shelf")
+            // Dragged off without dropping anything.
+            island.edgeDrag = false
+            tryCompare(island, "open", false, 2000)
+            // One that only passes by.
+            island.edgeDrag = true
+            wait(50)
+            island.edgeDrag = false
+            wait(300)
+            verify(!island.open)
+            // Dropped: it stays.
+            island.edgeDrag = true
+            tryCompare(island, "open", true)
+            island.addToShelf(["file:///tmp/a.pdf"])
+            island.edgeDrag = false
+            wait(1000)
+            verify(island.open)
+            // Over another tab it goes to the shelf.
+            findChild(island, "homePanel").tab = "home"
+            island.edgeDrag = true
+            tryCompare(findChild(island, "homePanel"), "tab", "shelf")
+        }
+
         function test_bar_at_the_bottom_folds_the_panel() {
             const { island } = make()
             const handle = findChild(island, "foldHandle")

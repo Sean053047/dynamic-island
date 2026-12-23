@@ -214,7 +214,7 @@ Item {
         function onSwitched() {
             root.focusScreen = fullScreen.current
             for (const i of root.islands)
-                i.keyboardAway = true
+                i.focusLeft()
         }
     }
     PanelShortcut {
@@ -633,14 +633,22 @@ Item {
             // The top-edge strip that brings back an island folded away from a window.
             Item {
                 id: edgeStrip
-                visible: island.edgeReveal
+                // Still there under the panel that a drag opened, until the drag has reached that.
+                visible: island.edgeReveal || island.openedByDrag
                 anchors.horizontalCenter: island.horizontalCenter
                 y: 0
                 width: Math.max(island.sliverWidth, island.width)
                 height: island.tucked ? 4 : island.y + 4
                 HoverHandler {
                     id: edgeHover
+                    enabled: island.edgeReveal
                     onHoveredChanged: if (hovered) island.revealForAMoment()
+                }
+                DropArea {
+                    id: edgeDrop
+                    anchors.fill: parent
+                    onEntered: drag => drag.accepted = drag.hasUrls
+                    onDropped: drop => island.addToShelf(drop.urls.map(u => String(u)))
                 }
             }
             Island {
@@ -676,6 +684,9 @@ Item {
                 onBlurBehindChanged: win.updateBlur()
                 audioLevel: prefs.style.liveBars ? soundSource.outputLevel : -1
                 pillLyrics: prefs.behaviour.pillLyrics
+                pinned: prefs.behaviour.pinned
+                onPinPicked: on => prefs.behaviour.pinned = on
+                edgeDrag: edgeDrop.containsDrag
                 musicLyrics: prefs.behaviour.musicLyrics
                 onMusicLyricsPicked: on => prefs.behaviour.musicLyrics = on
                 coverTinted: coverColor.valid

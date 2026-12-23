@@ -63,9 +63,11 @@ cd build && ctest
 
 | Do this | What happens |
 |---|---|
-| Click the pill, or press Meta+Ctrl+N or Meta+Shift+N | Opens the panel. It stays open while you work in other windows |
+| Click the pill, or press Meta+Ctrl+N or Meta+Shift+N | Opens the panel. Using another window folds it back, except on the Shelf tab |
 | Press the shortcut again, or Esc | Folds the panel back into the pill. For Esc, click the panel first if you were in another window |
 | Move the pointer to the bottom edge of the open panel, and click the bar that appears | Folds the panel back into the pill |
+| Click the pin beside that bar, or press P | Keeps the panel open while you use other windows, until you unpin it |
+| Drag files onto the pill, or to the top edge while it's folded away | Opens the shelf to drop them in; dragged off again, it closes |
 | Press Meta+N | Shows the pill for a few seconds (Settings → Behaviour → Show for a moment), even if it is folded away; press it again to fold it away now |
 | Point at the pill | Shows the song title and a seek bar you can drag |
 | Scroll on the pill | Changes the volume, or the minutes left while the timer shows |

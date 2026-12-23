@@ -7,6 +7,7 @@ Item {
     id: tab
 
     property var files: []
+    readonly property bool dragOver: drop.containsDrag
     // The list lives with the island, so changes go out instead of being stored here.
     signal edited(var files)
 

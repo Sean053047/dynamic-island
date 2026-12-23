@@ -80,6 +80,8 @@ QtObject {
         property bool pauseOnUnplug: prefs.defaults.behaviour.pauseOnUnplug
         // The first-run tour has been seen or skipped.
         property bool tourSeen: false
+        // The panel stays open while other windows are used.
+        property bool pinned: false
     }
 
     // Calendar links are not part of reset: they are the user's data, not a look.
