@@ -607,6 +607,11 @@ function clipMeta(item, nowMs) {
 }
 
 // The clipboard list: pinned first, then recent, each under a header; kind is "all", "text", "link" or "image".
+// Clipboard items in the order of ids, with those not in it (copied since) before them.
+function inOrder(items, ids) {
+    return items.filter(it => !ids.includes(it.id)).concat(ids.map(id => items.find(it => it.id === id)).filter(it => it))
+}
+
 function clipRows(items, query, kind) {
     const q = query.toLowerCase()
     const match = items.filter(it => (kind === "all" || it.kind === kind)

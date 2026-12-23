@@ -18,13 +18,46 @@ Item {
     signal removeRequested(string id)
     signal clearRequested()
 
-    readonly property var rows: L.clipRows(items, query, kind)
+    // Copying moves an item to the top of the history. The list keeps its order until the tab is
+    // opened again, so the row stays under the cursor.
+    property var order: []
+    readonly property var rows: L.clipRows(order.length ? L.inOrder(items, order) : items, query, kind)
+    // What the list shows; the same rows aren't set again, which would scroll it back up.
+    property var listed: []
+    onRowsChanged: if (rowKeys(rows) !== rowKeys(listed)) listed = rows
+    function rowKeys(list) { return list.map(r => r.header || r.id + (r.pinned ? "*" : "")).join("\n") }
     readonly property var visibleItems: rows.filter(r => !r.header)
     readonly property var selected: visibleItems.find(r => r.id === selectedId) || null
 
     // Keep a selection whenever the list has something in it.
     onVisibleItemsChanged: if (!visibleItems.some(r => r.id === selectedId)) selectedId = visibleItems.length ? (visibleItems.find(r => !r.pinned) || visibleItems[0]).id : ""
     Component.onCompleted: visibleItemsChanged()
+
+    // The row opened last, with Enter or a click: Enter on it again copies it.
+    property string openedId: ""
+    // The one copied from here, while it's still what the clipboard holds.
+    property string copiedId: ""
+    property bool copyArrived: false
+    onItemsChanged: {
+        if (copiedId === "")
+            return
+        if (items.length && items[0].id === copiedId)
+            copyArrived = true
+        else if (copyArrived || !items.some(it => it.id === copiedId))
+            copiedId = ""
+    }
+    function openRow(id) {
+        selectedId = id
+        openedId = id
+    }
+    function copyItem(id) {
+        order = (order.length ? L.inOrder(items, order) : items).map(it => it.id)
+        copiedId = id
+        copyArrived = items.length > 0 && items[0].id === id
+        copyRequested(id)
+        toast.opacity = 1
+        toastTimer.restart()
+    }
     function focusSearch() { search.forceActiveFocus() }
 
 
@@ -94,7 +127,7 @@ Item {
             height: parent.height - y
             clip: true
             spacing: 2
-            model: tab.rows
+            model: tab.listed
             boundsBehavior: Flickable.StopAtBounds
 
             delegate: Item {
@@ -121,7 +154,19 @@ Item {
                     anchors.fill: parent
                     radius: 10
                     readonly property bool isSelected: row.modelData.id === tab.selectedId
-                    color: isSelected || rowArea.containsMouse ? palette.base : "transparent"
+                    readonly property bool copied: !row.modelData.header && row.modelData.id === tab.copiedId
+                    // The keyboard: Enter shows it, Enter again copies it.
+                    readonly property bool keyClickable: !row.modelData.header
+                    function keyClick(right) {
+                        if (right)
+                            return
+                        if (tab.openedId === row.modelData.id)
+                            tab.copyItem(row.modelData.id)
+                        else
+                            tab.openRow(row.modelData.id)
+                    }
+                    Behavior on color { ColorAnimation { duration: 120 } }
+                    color: copied ? palette.accent : isSelected || rowArea.containsMouse ? palette.base : "transparent"
                     border.color: isSelected ? palette.button : "transparent"
 
                     Row {
@@ -170,17 +215,18 @@ Item {
                             height: 24
                             Kirigami.Icon {
                                 id: pinIcon
-                                visible: !!row.modelData.pinned
+                                readonly property bool copied: row.modelData.id === tab.copiedId
+                                visible: !!row.modelData.pinned || copied
                                 anchors.centerIn: parent
                                 width: 13
                                 height: 13
-                                source: "pin-symbolic"
-                                color: palette.accent
+                                source: copied ? "checkmark-symbolic" : "pin-symbolic"
+                                color: copied ? palette.windowText : palette.accent
                                 isMask: true
                             }
                             Text {
                                 id: when
-                                visible: !row.modelData.pinned
+                                visible: !pinIcon.visible
                                 anchors.right: parent.right
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: row.modelData.time ? L.ago(row.modelData.time, tab.now()) : ""
@@ -194,7 +240,7 @@ Item {
                         id: rowArea
                         anchors.fill: parent
                         hoverEnabled: true
-                        onClicked: tab.selectedId = row.modelData.id
+                        onClicked: tab.openRow(row.modelData.id)
                     }
                 }
             }
@@ -278,11 +324,7 @@ Item {
                     opacity: enabled ? 1 : 0.4
                     iconName: "edit-copy-symbolic"
                     text: "Copy"
-                    onClicked: {
-                        tab.copyRequested(tab.selectedId)
-                        toast.opacity = 1
-                        toastTimer.restart()
-                    }
+                    onClicked: tab.copyItem(tab.selectedId)
                 }
                 Pill {
                     objectName: "clipPin"

@@ -1724,45 +1724,83 @@ Item {
         }
     }
 
-    // Keeps the panel open while other windows are used. Beside the bar, and there for as long as it's on.
+    // Keeps the panel open while other windows are used: a small right-angled latch outside the panel's
+    // bottom right corner, which comes up as the pointer nears it. A click snaps it into the space the
+    // rounded corner leaves, so that the panel has a square corner for as long as it is pinned.
+    readonly property rect latchRect: latch.ready ? Qt.rect(x + latch.x, y + latch.y, latch.width, latch.height) : Qt.rect(0, 0, 0, 0)
     Item {
+        id: latch
         objectName: "pinButton"
-        readonly property bool shown: island.mode === "open" && island.panelDrawn && (island.pinned || foldHandle.shown || pinArea.containsMouse)
-        anchors.left: foldHandle.horizontalCenter
-        anchors.leftMargin: 56
-        anchors.bottom: parent.bottom
-        width: 40
-        height: island.panelBottom
-        enabled: shown
-        visible: opacity > 0
-        opacity: shown ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: 150 } }
-        Rectangle {
-            anchors.centerIn: parent
-            width: 32
-            height: parent.height - 2
-            radius: height / 2
-            color: island.palette.brightText
-            opacity: pinArea.containsMouse ? 0.15 : 0
+        // There to be found by the pointer, from inside the panel or from outside.
+        readonly property bool ready: island.mode === "open" && island.panelDrawn && !(panelLoader.item && panelLoader.item.arranging && !island.pinned)
+        readonly property bool near: hover.hovered && Math.hypot(island.width - hover.point.position.x, island.height - hover.point.position.y) < 130
+        readonly property bool shown: ready && (island.pinned || near || latchArea.containsMouse)
+        readonly property bool locked: island.pinned
+        // It has the shape of what the rounded corner leaves of a square one, less its thinnest ends.
+        readonly property real r: notch.r
+        readonly property real tip: 1.5
+        readonly property real arm: r - Math.sqrt(2 * r * tip - tip * tip)
+        // How far outside the panel it takes clicks.
+        readonly property int reach: 10
+        // How far it is out of its place in the corner. Locked, it is in it; pressed, it draws back first.
+        property real gap: latchArea.pressed ? 8 : locked ? 0 : shown ? 5 : 8
+        Behavior on gap {
+            NumberAnimation {
+                duration: latch.locked && !latchArea.pressed ? 260 : 140
+                easing.type: latch.locked && !latchArea.pressed ? Easing.OutBack : Easing.OutCubic
+                easing.overshoot: 2.5
+            }
         }
-        Kirigami.Icon {
-            anchors.centerIn: parent
-            width: 16
-            height: 16
-            source: "window-pin"
-            fallback: "pin"
-            isMask: true
-            color: island.pinned ? island.palette.accent : island.palette.brightText
-            opacity: island.pinned || pinArea.containsMouse ? 1 : 0.7
+        x: island.width - r
+        y: island.height - r
+        width: r + reach
+        height: r + reach
+        visible: ready
+        Shape {
+            objectName: "pinLatch"
+            x: latch.gap
+            y: latch.gap
+            width: latch.r
+            height: width
+            preferredRendererType: Shape.CurveRenderer
+            opacity: latch.shown ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: 150 } }
+            ShapePath {
+                id: latchPath
+                // Half the outline is outside the path: the edge itself stays inside the panel's bounds.
+                readonly property real edge: latch.r - 0.5
+                readonly property real start: latch.r - latch.arm
+                // Solid, with a thin dark edge: any window or wallpaper may be behind it.
+                fillColor: latch.locked ? island.palette.accent : latchArea.containsMouse ? "#ffffff" : "#b4b4b8"
+                Behavior on fillColor { ColorAnimation { duration: 150 } }
+                strokeColor: Qt.rgba(0, 0, 0, 0.35)
+                strokeWidth: 1
+                // Round the panel's corner, and back by the right angle.
+                startX: latch.r - latch.tip; startY: latchPath.start
+                PathArc { x: latchPath.start; y: latch.r - latch.tip; radiusX: latch.r; radiusY: latch.r }
+                PathLine { x: latchPath.start; y: latchPath.edge }
+                PathLine { x: latchPath.edge - 2; y: latchPath.edge }
+                PathArc { x: latchPath.edge; y: latchPath.edge - 2; radiusX: 2; radiusY: 2; direction: PathArc.Counterclockwise }
+                PathLine { x: latchPath.edge; y: latchPath.start }
+                PathLine { x: latch.r - latch.tip; y: latchPath.start }
+            }
         }
         MouseArea {
-            id: pinArea
+            id: latchArea
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
+            // Only outside the panel's rounded corner, and just inside its edge: the rest is the tab's.
+            containmentMask: QtObject {
+                function contains(p: point): bool {
+                    if (p.x < 0 || p.y < 0 || p.x > latch.width || p.y > latch.height)
+                        return false
+                    return Math.hypot(Math.max(0, p.x), Math.max(0, p.y)) > latch.r - 3
+                }
+            }
             onClicked: island.pinPicked(!island.pinned)
         }
-        QQC.ToolTip.visible: pinArea.containsMouse
+        QQC.ToolTip.visible: latchArea.containsMouse && !latchArea.pressed
         QQC.ToolTip.text: "Keep open while using other windows (P)"
         QQC.ToolTip.delay: 500
     }

@@ -66,7 +66,7 @@ cd build && ctest
 | Click the pill, or press Meta+Ctrl+N or Meta+Shift+N | Opens the panel. Using another window folds it back, except on the Shelf tab |
 | Press the shortcut again, or Esc | Folds the panel back into the pill. For Esc, click the panel first if you were in another window |
 | Move the pointer to the bottom edge of the open panel, and click the bar that appears | Folds the panel back into the pill |
-| Click the pin beside that bar, or press P | Keeps the panel open while you use other windows, until you unpin it |
+| Move the pointer to the panel's bottom right corner and click the small latch that comes up outside it, or press P | The latch snaps into the rounded corner: the panel stays open while you use other windows, until you click it again |
 | Drag files onto the pill, or to the top edge while it's folded away | Opens the shelf to drop them in; dragged off again, it closes |
 | Press Meta+N | Shows the pill for a few seconds (Settings → Behaviour → Show for a moment), even if it is folded away; press it again to fold it away now |
 | Point at the pill | Shows the song title and a seek bar you can drag |
@@ -85,6 +85,7 @@ When you open the panel with Meta+Ctrl+N or a click, the keyboard works too:
 | ↓ | Go into the open tab, or the list opened from a button. In Notes it starts typing; Esc stops |
 | ↑ ↓ ← → in a tab | Move to the nearest button; ↑ from the first one goes back to the top. On a volume slider ← → change it |
 | Enter, Shift+Enter | Click, right-click what the ring is on, or what the mouse points at if you moved it last (the power and quick buttons have right-click lists). On a text box Enter starts typing, ↑ or ↓ leaves it |
+| Enter twice on a clipboard item | Shows it, then copies it; the row takes the accent colour |
 | 1 to 9 | Switch tabs |
 | Ctrl+← Ctrl+→ | Move the tab or quick button under the ring one place |
 | Space | Play or pause |

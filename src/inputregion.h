@@ -18,8 +18,8 @@ public:
     using QObject::QObject;
 
     // On Qt Wayland, QWindow::setMask sets the surface input region, so clicks
-    // outside the visible pill fall through to the panel underneath.
-    Q_INVOKABLE void set(QWindow *window, const QRectF &rect);
+    // outside the visible pill fall through to the panel underneath. extra takes clicks as well.
+    Q_INVOKABLE void set(QWindow *window, const QRectF &rect, const QRectF &extra = QRectF());
     // The mask for rect; an empty one becomes 1x1, since an empty mask lets the whole window take clicks.
     static QRect maskRect(const QRectF &rect);
     // Lets the layer-shell surface take keyboard focus when clicked (OnDemand), or never.

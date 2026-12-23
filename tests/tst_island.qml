@@ -2480,10 +2480,74 @@ Item {
             island.focusLeft()
             verify(island.open)
             tryCompare(pin, "opacity", 1)
-            mouseClick(pin)
+            // Inside the corner is the tab's.
+            mouseClick(pin, 4, 4)
+            verify(island.pinned)
+            mouseClick(pin, pin.r + 4, pin.r + 4)
             verify(!island.pinned)
             island.focusLeft()
             verify(!island.open)
+        }
+
+        function test_pin_latch_snaps_into_the_corner() {
+            const { island } = make()
+            island.pinPicked.connect(on => island.pinned = on)
+            island.open = true
+            opened(island)
+            const pin = findChild(island, "pinButton")
+            mouseMove(island, island.width / 2, island.height / 2)
+            tryCompare(pin, "shown", false)
+            mouseMove(island, island.width - 40, island.height - 40)
+            tryCompare(pin, "shown", true)
+            tryCompare(pin, "gap", 5)
+            // Outside the panel, which it says takes clicks there.
+            compare(island.latchRect.x + island.latchRect.width, island.x + island.width + pin.reach)
+            mouseClick(pin, pin.r - 3, pin.r - 3)
+            verify(island.pinned)
+            tryCompare(pin, "gap", 0)
+            // In place, it is within the panel's own width and height.
+            const piece = findChild(island, "pinLatch")
+            const corner = piece.mapToItem(island, piece.width, piece.height)
+            compare(corner.x, island.width)
+            compare(corner.y, island.height)
+            mouseMove(island, island.width / 2, island.height / 2)
+            verify(pin.shown)
+            // Unpinned, it comes up for a pointer that reaches the corner from outside too.
+            mouseMove(pin, pin.r - 3, pin.r - 3)
+            mouseClick(pin, pin.r - 3, pin.r - 3)
+            verify(!island.pinned)
+            mouseMove(island, island.width / 2, island.height / 2)
+            tryCompare(pin, "shown", false)
+            mouseMove(pin, pin.r + 5, pin.r + 5)
+            tryCompare(pin, "shown", true)
+            island.open = false
+            compare(island.latchRect.width, 0)
+        }
+
+        function test_enter_twice_copies_a_clipboard_item() {
+            const { island } = make()
+            const store = createTemporaryObject(undoStoreFake, stage)
+            const now = Date.now()
+            store.items = [1, 2, 3].map(n => ({ id: "c" + n, kind: "text", text: "text " + n, time: now - n * 60000, pinned: false }))
+            island.clipboard = store
+            const panel = openTab(island, "clipboard")
+            const row = id => findChild(island, "clipRow-" + id)
+            panel.setCursor(row("c2"))
+            keyClick(Qt.Key_Return)
+            compare(findChild(island, "clipPreview").text, "text 2")
+            verify(!row("c2").copied)
+            keyClick(Qt.Key_Return)
+            verify(row("c2").copied)
+            tryCompare(row("c2"), "color", island.palette.accent)
+            // The history puts it on top; here it stays where it was, with the cursor on it.
+            const at = row("c2").mapToItem(island, 0, 0).y
+            store.items = [store.items[1], store.items[0], store.items[2]]
+            compare(row("c2").mapToItem(island, 0, 0).y, at)
+            compare(panel.cursorItem, row("c2"))
+            verify(row("c2").copied)
+            // Something copied elsewhere: this one isn't in the clipboard any more.
+            store.items = [{ id: "c4", kind: "text", text: "new", time: now, pinned: false }].concat(store.items)
+            verify(!row("c2").copied)
         }
 
         function test_dragged_files_open_the_shelf() {

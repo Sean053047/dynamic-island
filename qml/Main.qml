@@ -653,8 +653,11 @@ Item {
                 : island.tucked ? Qt.rect(edgeStrip.x, 0, edgeStrip.width, edgeStrip.height)
                 : Qt.rect(island.x, 0, island.width, island.y + island.height)
             onInputAreaChanged: updateInputRegion()
+            // The pin's latch sits outside the panel.
+            readonly property rect latchArea: island.latchRect
+            onLatchAreaChanged: updateInputRegion()
             function updateInputRegion() {
-                InputRegion.set(win, inputArea)
+                InputRegion.set(win, inputArea, latchArea)
             }
             function updateBlur() {
                 InputRegion.setBlur(win, island.inputRect, island.blurRadius, island.blurTopRadius, island.blurEar, island.blurBehind && island.translucent && island.height > 0.5)

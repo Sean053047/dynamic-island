@@ -16,10 +16,10 @@ QRect InputRegion::maskRect(const QRectF &rect)
     return r.isEmpty() ? QRect(r.topLeft(), QSize(1, 1)) : r;
 }
 
-void InputRegion::set(QWindow *window, const QRectF &rect)
+void InputRegion::set(QWindow *window, const QRectF &rect, const QRectF &extra)
 {
     if (window)
-        window->setMask(QRegion(maskRect(rect)));
+        window->setMask(QRegion(maskRect(rect)) + extra.toAlignedRect());
 }
 
 void InputRegion::setKeyboard(QWindow *window, bool on, bool exclusive)
