@@ -5,6 +5,7 @@
 #include <QGuiApplication>
 #include <QScreen>
 #include <QPainterPath>
+#include <QQuickWindow>
 #include <QRegion>
 
 #include <cmath>
@@ -51,7 +52,10 @@ void InputRegion::prepare(QWindow *window, const QString &screenName)
         layer->setScreen(screen);
     }
     // A later window can get the same address.
-    connect(window, &QObject::destroyed, this, [this, window] { m_blur.remove(window); });
+    connect(window, &QObject::destroyed, this, [this, window] {
+        m_blur.remove(window);
+        m_waiting.remove(window);
+    });
 }
 
 void InputRegion::setReserved(QWindow *window, int pixels)
@@ -112,5 +116,19 @@ void InputRegion::setBlur(QWindow *window, const QRectF &rect, qreal radius, qre
     if (last != m_blur.cend() ? *last == region : region.isEmpty())
         return;
     m_blur.insert(window, region);
-    KWindowEffects::enableBlurBehind(window, !region.isEmpty(), region);
+    auto *quick = qobject_cast<QQuickWindow *>(window);
+    // One that isn't up has no frame to wait for.
+    if (!quick || !quick->isExposed()) {
+        KWindowEffects::enableBlurBehind(window, !region.isEmpty(), region);
+        return;
+    }
+    if (!m_waiting.contains(window)) {
+        m_waiting.insert(window);
+        connect(quick, &QQuickWindow::beforeSynchronizing, this, [this, window] {
+            m_waiting.remove(window);
+            const QRegion now = m_blur.value(window);
+            KWindowEffects::enableBlurBehind(window, !now.isEmpty(), now);
+        }, Qt::ConnectionType(Qt::DirectConnection | Qt::SingleShotConnection));
+    }
+    quick->update();
 }

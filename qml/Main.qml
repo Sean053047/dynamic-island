@@ -82,8 +82,31 @@ Item {
 
     BlurSettings { id: blurSettings }
 
-    // Made the first time it's opened: it holds about 14 MB that most sessions never need.
+    // Made when it's opened and gone once closed: it holds over 20 MB, and as much graphics memory.
     property var settingsWindow: null
+    property int settingsPage: 0
+    Connections {
+        target: root.settingsWindow
+        function onVisibleChanged() { if (!root.settingsWindow.visible) dropSettings.restart() }
+    }
+    Timer {
+        id: dropSettings
+        interval: 300
+        onTriggered: {
+            if (!root.settingsWindow || root.settingsWindow.visible)
+                return
+            root.settingsPage = root.settingsWindow.page
+            root.settingsWindow.destroy()
+            root.settingsWindow = null
+            releaseMemory.restart()
+        }
+    }
+    // What the panel and Settings leave behind, handed back once they've been closed for a while.
+    Timer {
+        id: releaseMemory
+        interval: 10000
+        onTriggered: if (!root.settingsWindow && !root.islands.some(i => i.open)) Memory.release(root.windows)
+    }
     Component {
         id: settingsComponent
         SettingsWindow {
@@ -581,8 +604,25 @@ Item {
             readonly property bool fullScreenHere: fullScreen.fullScreens.includes(name)
 
             width: 900
-            // Room for a Home tab rearranged into tall columns; the rest is see-through and takes no clicks.
-            height: 620
+            // Open, room for a Home tab rearranged into tall columns; the rest is see-through and takes no
+            // clicks. Otherwise only what a pill, its menu and most alerts need: every row costs graphics
+            // memory, and is drawn again by KWin with each frame.
+            height: tall ? 620 : low
+            readonly property int low: 240
+            readonly property bool wantsTall: island.open || Math.max(island.size.h, island.height) > low - 40
+            property bool tall: false
+            onWantsTallChanged: {
+                if (wantsTall)
+                    tall = true
+                else
+                    getLow.restart()
+            }
+            Timer {
+                id: getLow
+                // Not between a close and the next open, which would resize it twice for nothing.
+                interval: 1500
+                onTriggered: win.tall = win.wantsTall
+            }
             visible: false
             color: "transparent"
             flags: Qt.FramelessWindowHint
@@ -819,6 +859,7 @@ Item {
                     calendarSource.refreshIfStale()
                 } else {
                     giveBack.restart()
+                    releaseMemory.restart()
                     root.flushAlerts()
                 }
                 // The clicks' area follows by itself (inputArea). Once each per frame while the island resizes.
@@ -864,7 +905,7 @@ Item {
 
     function showSettings() {
         if (!settingsWindow)
-            settingsWindow = settingsComponent.createObject(root, { prefs: prefs }) // "prefs: prefs" up there would mean its own
+            settingsWindow = settingsComponent.createObject(root, { prefs: prefs, page: settingsPage }) // "prefs: prefs" up there would mean its own
         settingsWindow.show()
         settingsWindow.raise()
         settingsWindow.requestActivate()

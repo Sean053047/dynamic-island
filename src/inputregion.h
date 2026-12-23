@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QHash>
+#include <QSet>
 #include <QObject>
 #include <QRegion>
 #include <QRectF>
@@ -39,4 +40,9 @@ private:
     // What KWin was last told for each window. Every call makes KWin a new blur object, and until its
     // region arrives KWin blurs the whole window, so an unchanged blur isn't sent again.
     QHash<QWindow *, QRegion> m_blur;
+    // Those whose blur goes out with their next frame. Setting it deletes the one before, and KWin
+    // holds a frame back until the graphics card is done with it: deleted meanwhile, that frame came
+    // up with no blur at all, a flicker while the panel grew. A window draws again only once its last
+    // frame is up, so by then nothing needs the old one.
+    QSet<QWindow *> m_waiting;
 };
