@@ -23,6 +23,11 @@ public:
     // when launch is true, else does nothing.
     Q_INVOKABLE void activate(const QString &desktopEntry, const QString &titleHint = QString(), bool launch = false);
 
+    // Gives the keyboard back to the window used last (KWin's id of it) when the island still has it:
+    // KWin leaves it there when a folded panel stops asking for it, and typing then goes nowhere.
+    Q_INVOKABLE void giveBack(const QString &window);
+    static QString giveBackScript(const QString &window);
+
     // The KWin script for activate(); the strings are JSON-quoted, never pasted in raw. With
     // replyTo (this process's bus name), a miss calls back noWindow() so the app can be started.
     static QString script(const QString &desktopEntry, const QString &titleHint, const QString &replyTo = QString());

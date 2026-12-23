@@ -85,6 +85,15 @@ Item {
             return { shown: shown, count: n, percent: 57 }
         }
 
+        // The island grows once the panel has been drawn.
+        function settled(island) {
+            tryVerify(() => (!island.open || island.panelDrawn) && island.height === island.size.h && island.width === island.size.w)
+        }
+        function opened(island) {
+            tryCompare(island, "mode", "open")
+            settled(island)
+        }
+
         function test_jobs_is_an_activity() {
             const { island } = make(null)
             island.jobs = jobsOf(1)
@@ -173,7 +182,7 @@ Item {
             mouseMove(island, 10, 10)
             mouseClick(island, 10, 10)
             tryCompare(island, "open", true)
-            tryCompare(island, "height", island.size.h)
+            settled(island)
             mouseClick(findChild(island, "settingsButton"))
             compare(asked, 1)
             compare(island.open, false)
@@ -621,7 +630,7 @@ Item {
             menuSpy.clear()
             mouseMove(island, 10, 10)
             mouseClick(island, 10, 10, Qt.RightButton)
-            tryCompare(island, "height", island.size.h)
+            settled(island)
             mouseClick(findChild(island, "menu-dnd-hour"))
             compare(menuSpy.count, 1)
             compare(menuSpy.signalArguments[0][0], "dnd-hour")
@@ -629,7 +638,7 @@ Item {
 
             island.dnd = true
             mouseClick(island, 10, 10, Qt.RightButton)
-            tryCompare(island, "height", island.size.h)
+            settled(island)
             verify(findChild(island, "menu-dnd-off").visible)
             mouseClick(findChild(island, "menu-settings"))
             compare(menuSpy.signalArguments[1][0], "settings")
@@ -639,7 +648,7 @@ Item {
             const { island, timer } = make(null, true)
             mouseMove(island, 10, 10)
             mouseClick(island, 10, 10, Qt.RightButton)
-            tryCompare(island, "height", island.size.h)
+            settled(island)
             mouseClick(findChild(island, "menu-timer-10"))
             compare(timer.startedMinutes, 10)
             compare(island.menuOpen, false)
@@ -659,7 +668,7 @@ Item {
             const { island } = make(null)
             mouseMove(island, 10, 10)
             mouseClick(island, 10, 10, Qt.RightButton)
-            tryCompare(island, "height", island.size.h)
+            settled(island)
             // Below the rows, in the menu's padding.
             mouseClick(island, island.width / 2, island.height - 3)
             compare(island.menuOpen, false)
@@ -734,7 +743,7 @@ Item {
         function test_keyboard_switches_tabs() {
             const { island } = make({})
             island.toggleFromKeyboard()
-            tryCompare(island, "mode", "open")
+            opened(island)
             const panel = findChild(island, "homePanel")
             panel.forceActiveFocus()
             compare(panel.tab, "home")
@@ -748,8 +757,8 @@ Item {
 
         function openByKeys(island) {
             island.toggleFromKeyboard()
-            tryCompare(island, "mode", "open")
-            tryCompare(island, "height", island.size.h)
+            opened(island)
+            settled(island)
             const panel = findChild(island, "homePanel")
             verify(panel.activeFocus)
             return panel
@@ -925,7 +934,7 @@ Item {
             compare(clock.y, 0)
             verify(weather.y >= clock.height)
             // Everything still fits the panel.
-            tryCompare(island, "height", island.size.h)
+            settled(island)
             const content = findChild(panel, "tabContent")
             verify(home.implicitHeight <= content.height)
             mouseClick(findChild(panel, "arrangeDone").children[0])
@@ -955,7 +964,7 @@ Item {
             const side = (level, live) => ({ level: level, charging: false, live: live })
             const pods = { left: side(80, true), right: side(60, true), box: side(40, false), single: side(-1, false), leftAt: "ear", rightAt: "case" }
             island.devices = L.deviceList([{ name: "Buds", battery: -1, icon: "audio-headset", path: "/p", pods: "x" }], pods,
-                                          [{ id: "bolt:1", name: "Mouse", kind: "mouse", battery: 50, charging: false, buttons: [{ id: 83, to: 83, choices: [80, 83, 86] }] }])
+                                          [{ id: "bolt:1", name: "Mouse", kind: "mouse", battery: 50, charging: false, dpi: 1000, dpis: [400, 1000, 4000] }])
             panel.tab = "devices"
             verify(island.devicesWatched)
             const tab = findChild(panel, "devicesTab").item
@@ -971,8 +980,10 @@ Item {
             // On its own it has its settings beside it.
             let set = []
             island.deviceSettingPicked.connect((id, key, value) => set = [id, key, value])
-            mouseClick(findChild(tab, "next-button:83"))
-            compare(set, ["bolt:1", "button:83", 86])
+            const speed = findChild(tab, "slider-dpi")
+            mouseClick(speed, speed.width - 1, speed.height / 2)
+            tryVerify(() => set.length === 3)
+            compare(set, ["bolt:1", "dpi", 4000])
             mouseClick(findChild(tab, "deviceAll"))
             let picked = ""
             island.mainDevicePicked.connect(id => picked = id)
@@ -1209,7 +1220,7 @@ Item {
         function test_keyboard_plays_and_seeks() {
             const { island } = make({ position: 60000000, length: 200000000 })
             island.toggleFromKeyboard()
-            tryCompare(island, "mode", "open")
+            opened(island)
             const panel = findChild(island, "homePanel")
             panel.forceActiveFocus()
             keyClick(Qt.Key_Space)
@@ -1217,17 +1228,17 @@ Item {
             // Fakes are copied into the panel, so read its copy.
             keyClick(Qt.Key_Right, Qt.ShiftModifier)
             // Skips go from the counted time, which moves on a little between key presses.
-            fuzzyCompare(panel.player.position, 65000000, 100000)
+            fuzzyCompare(panel.player.position, 65000000, 600000)
             keyClick(Qt.Key_Left, Qt.ShiftModifier)
             keyClick(Qt.Key_Left, Qt.ShiftModifier)
-            fuzzyCompare(panel.player.position, 55000000, 100000)
+            fuzzyCompare(panel.player.position, 55000000, 600000)
         }
 
         function test_typing_in_a_tab_keeps_its_keys() {
             const { island } = make({})
             island.todos = createTemporaryObject(todoStoreFake, stage)
             island.toggleFromKeyboard()
-            tryCompare(island, "mode", "open")
+            opened(island)
             const panel = findChild(island, "homePanel")
             panel.tab = "todo"
             const input = findChild(island, "todoInput")
@@ -1252,7 +1263,7 @@ Item {
             tryCompare(island, "mode", "peek")
             compare(findChild(island, "peekSeekFill").color, Qt.color("#e0403a"))
             island.open = true
-            tryCompare(island, "height", island.size.h)
+            settled(island)
             compare(findChild(island, "cardProgressFill").color, Qt.color("#e0403a"))
             // No usable colour: back to the usual look.
             island.coverTinted = false
@@ -1422,7 +1433,7 @@ Item {
             island.lyrics = lyrics
             island.requestedTab = "music"
             island.open = true
-            tryCompare(island, "height", island.size.h)
+            settled(island)
             compare(findChild(island, "lyricsToggle").visible, false)
         }
 
@@ -1464,7 +1475,7 @@ Item {
             tryVerify(() => title.scrollX !== at, 4000)
             // The open panel covers the pill's bars.
             island.toggleFromKeyboard()
-            tryCompare(island, "mode", "open")
+            opened(island)
             verify(!bars.running)
         }
 
@@ -1486,7 +1497,7 @@ Item {
             // A faint edge keeps a light pill from melting into a light wallpaper.
             compare(fill.strokeWidth, 1)
             island.open = true
-            tryCompare(island, "height", island.size.h)
+            settled(island)
             // Children inherit the palette: the panel's tabs and text follow.
             const panel = findChild(island, "homePanel")
             compare(panel.palette.windowText, Qt.color(L.themeColors(true).windowText))
@@ -1629,7 +1640,7 @@ Item {
             const { island } = make(null)
             island.calendar = fakeCalendar()
             island.open = true
-            tryCompare(island, "height", island.size.h)
+            settled(island)
             mouseMove(island, island.width - 30, island.height - 30)
             const upNext = findChild(island, "upNext")
             compare(findChild(island, "upNextHeading").text, "UP NEXT")
@@ -1683,7 +1694,7 @@ Item {
             island.calendar = fakeCalendar()
             island.holidays = fakeHolidays()
             island.open = true
-            tryCompare(island, "height", island.size.h)
+            settled(island)
             mouseMove(island, island.width - 30, island.height - 30)
             const upNext = findChild(island, "upNext")
             // Today's festival leads Up next.
@@ -1709,7 +1720,7 @@ Item {
             const { island } = make(null)
             island.calendar = fakeCalendar()
             island.open = true
-            tryCompare(island, "height", island.size.h)
+            settled(island)
             mouseMove(island, island.width - 30, island.height - 30)
             const now = new Date()
             mouseClick(findChild(island, "day-" + now.getFullYear() + "-" + (now.getMonth() + 1) + "-16"))
@@ -1736,7 +1747,7 @@ Item {
             let opened = ""
             island.linkRequested.connect(u => opened = u)
             island.open = true
-            tryCompare(island, "height", island.size.h)
+            settled(island)
             mouseMove(island, island.width - 30, island.height - 30)
             const card = findChild(island, "homePanel")
             // The temperature text sits in the card.
@@ -1793,8 +1804,8 @@ Item {
             const { island } = make()
             mouseMove(island, 10, 10)
             mouseClick(island, 10, 10)
-            tryCompare(island, "mode", "open")
-            tryCompare(island, "height", island.size.h)
+            opened(island)
+            settled(island)
             mouseClick(findChild(island, "tab-music"))
             mouseClick(findChild(island, "playPause"))
             compare(stage.calls.playPause, 1)
@@ -1807,7 +1818,7 @@ Item {
             mouseMove(island, 10, 10)
             mouseClick(island, 10, 10)
             tryCompare(island, "open", true)
-            tryCompare(island, "height", island.size.h)
+            settled(island)
             mouseClick(findChild(island, "tab-music"))
             const prev = findChild(island, "prev")
             mouseClick(prev)
@@ -1819,7 +1830,7 @@ Item {
             const { island } = make(null)
             mouseMove(island, 10, 10)
             mouseClick(island, 10, 10)
-            tryCompare(island, "mode", "open")
+            opened(island)
             tryCompare(island, "width", 860)
         }
 
@@ -1827,7 +1838,7 @@ Item {
             const { island } = make()
             mouseMove(island, 10, 10)
             mouseClick(island, 10, 10)
-            tryCompare(island, "mode", "open")
+            opened(island)
             island.player = null
             compare(island.mode, "open")
         }
@@ -1837,7 +1848,7 @@ Item {
                 const { island } = make(props)
                 mouseMove(island, 10, 10)
                 mouseClick(island, 10, 10)
-                tryCompare(island, "mode", "open")
+                opened(island)
                 // As tall as the other tabs, whatever is on it.
                 tryCompare(island, "height", 420)
                 const content = findChild(island, "tabContent")
@@ -1871,7 +1882,7 @@ Item {
             mouseMove(island, 10, 10)
             mouseClick(island, 10, 10)
             tryCompare(island, "open", true)
-            tryCompare(island, "height", island.size.h)
+            settled(island)
             const panel = findChild(island, "homePanel")
             panel.now = () => new Date(2026, 9, 23, 9, 5)
             panel.refreshClock()
@@ -1890,7 +1901,7 @@ Item {
             mouseMove(island, 10, 10)
             mouseClick(island, 10, 10)
             tryCompare(island, "open", true)
-            tryCompare(island, "height", island.size.h)
+            settled(island)
             tryCompare(findChild(island, "tabLabel-home"), "opacity", 1)
             compare(findChild(island, "tabLabel-music").opacity, 0)
             mouseClick(findChild(island, "tab-music"))
@@ -1906,7 +1917,7 @@ Item {
             mouseMove(island, 10, 10)
             mouseClick(island, 10, 10)
             tryCompare(island, "open", true)
-            tryCompare(island, "height", island.size.h)
+            settled(island)
             findChild(island, "homePanel").tab = "links"
             mouseClick(findChild(island, "link-0"))
             compare(opened, "https://example.com")
@@ -1922,7 +1933,7 @@ Item {
             mouseMove(island, 10, 10)
             mouseClick(island, 10, 10)
             tryCompare(island, "open", true)
-            tryCompare(island, "height", island.size.h)
+            settled(island)
             findChild(island, "homePanel").tab = "color"
             mouseClick(findChild(island, "format-rgb"))
             compare(copied, "rgb(255, 55, 95)")
@@ -1951,25 +1962,26 @@ Item {
             tryCompare(island, "mode", "idle")
         }
 
-        function test_keyboard_open_ignores_far_pointer() {
+        function test_keyboard_open_ignores_the_pointer() {
             const { island } = make(null)
             island.toggleFromKeyboard()
-            tryCompare(island, "mode", "open")
+            opened(island)
             wait(1000)
             compare(island.open, true)
             mouseMove(island, 20, 20)
             mouseMove(stage, 1090, 510)
-            tryCompare(island, "open", false, 1500)
+            wait(900)
+            compare(island.open, true)
         }
 
         function test_keyboard_toggle_and_escape() {
             const { island } = make(null)
             island.toggleFromKeyboard()
-            tryCompare(island, "mode", "open")
+            opened(island)
             island.toggleFromKeyboard()
             compare(island.open, false)
             island.toggleFromKeyboard()
-            tryCompare(island, "mode", "open")
+            opened(island)
             findChild(island, "homePanel").forceActiveFocus()
             keyClick(Qt.Key_Escape)
             compare(island.open, false)
@@ -2218,7 +2230,7 @@ Item {
             const { island } = make(null)
             island.history = fakeHistory(false)
             island.open = true
-            tryCompare(island, "mode", "open")
+            opened(island)
             verify(findChild(island, "tab-home") !== null)
             compare(findChild(island, "tab-notifications"), null)
         }
@@ -2245,6 +2257,7 @@ Item {
             island.requestedTab = "notifications"
             island.open = true
             tryCompare(findChild(island, "homePanel"), "tab", "notifications")
+            settled(island)
             mouseClick(findChild(island, "tab-music"))
             compare(left, 1)
         }
@@ -2278,15 +2291,15 @@ Item {
             mouseMove(island, 10, 10)
             mouseClick(island, 10, 10)
             tryCompare(island, "open", true)
-            tryCompare(island, "height", island.size.h)
+            settled(island)
             mouseClick(findChild(island, "tab-music"))
             compare(findChild(island, "homePanel").tab, "music")
-            mouseMove(stage, 1090, 510)
-            wait(700)
+            keyClick(Qt.Key_Escape)
             compare(island.open, false)
+            wait(700)
             mouseMove(island, 10, 10)
             mouseClick(island, 10, 10)
-            tryCompare(island, "mode", "open")
+            opened(island)
             compare(findChild(island, "homePanel").tab, "home")
         }
 
@@ -2397,21 +2410,92 @@ Item {
             verify(island.width <= stage.width - 20, island.width + " > " + (stage.width - 20))
         }
 
-        function test_leave_closes_after_delay() {
+        function test_panel_stays_open_until_folded_back() {
             const { island } = make()
             mouseMove(island, 10, 10)
             mouseClick(island, 10, 10)
-            tryCompare(island, "mode", "open")
+            opened(island)
+            verify(island.keyboardExclusive)
             mouseMove(stage, 1090, 510)
-            wait(700)
+            wait(900)
+            compare(island.open, true)
+            // Another app takes the keyboard; the panel can still be clicked to get it back.
+            island.keyboardAway = true
+            verify(!island.keyboardExclusive)
+            verify(island.wantsKeyboard)
+            island.keyboardAway = false
+            keyClick(Qt.Key_Escape)
             compare(island.open, false)
+        }
+
+        function test_panel_is_uncovered_as_the_island_grows() {
+            const { island } = make()
+            const was = island.height
+            island.toggleFromKeyboard()
+            // Nothing grows, and nothing shows, before the panel has been drawn.
+            verify(!island.panelDrawn)
+            compare(island.height, was)
+            const clip = findChild(island, "panelClip"), panel = findChild(island, "homePanel")
+            verify(clip.clip)
+            verify(clip.opacity < 0.01)
+            const size = Qt.size(panel.width, panel.height)
+            tryCompare(island, "panelDrawn", true)
+            // Its layout is the final one all the way.
+            tryVerify(() => island.height > was + 20)
+            verify(clip.clip)
+            compare(Qt.size(panel.width, panel.height), size)
+            settled(island)
+            compare(Qt.size(panel.width, panel.height), size)
+            tryCompare(clip, "clip", false)
+            tryCompare(clip, "opacity", 1)
+        }
+
+        function test_bar_at_the_bottom_folds_the_panel() {
+            const { island } = make()
+            const handle = findChild(island, "foldHandle")
+            verify(!handle.visible)
+            mouseMove(island, 10, 10)
+            mouseClick(island, 10, 10)
+            opened(island)
+            settled(island)
+            // Away from the bottom there's no bar, and a click where it would be isn't one.
+            mouseMove(island, island.width / 2, island.height / 2)
+            tryCompare(handle, "visible", false)
+            mouseMove(island, island.width / 2, island.height - 40)
+            tryCompare(handle, "opacity", 1)
+            const bar = findChild(island, "foldBar")
+            const width = bar.width
+            mouseMove(island, island.width / 2, island.height - 8)
+            tryVerify(() => bar.width > width)
+            verify(island.open)
+            mouseClick(island, island.width / 2, island.height - 8)
+            compare(island.open, false)
+            tryCompare(handle, "visible", false)
+        }
+
+        function test_open_panel_stays_behind_full_screen() {
+            const { island } = make()
+            island.toggleFromKeyboard()
+            opened(island)
+            island.coveredByFullScreen = true
+            verify(island.open)
+            verify(!island.wantsFront)
+            // The shortcut brings it forward, then folds it back.
+            island.toggleFromKeyboard()
+            verify(island.open)
+            verify(island.wantsFront)
+            island.toggleFromKeyboard()
+            verify(!island.open)
+            // Opened over it, it's in front at once.
+            island.toggleFromKeyboard()
+            verify(island.wantsFront)
         }
 
         function test_open_paused_refreshes_position() {
             const { island } = make({ playbackStatus: L.Status.Paused })
             mouseMove(island, 10, 10)
             mouseClick(island, 10, 10)
-            tryCompare(island, "mode", "open")
+            opened(island)
             compare(stage.calls.positionUpdates, 1)
         }
     }

@@ -10,7 +10,7 @@ QtObject {
     readonly property var defaults: ({
         style: { look: "notch", accent: "#0a84ff", coverTint: true, liveBars: true, theme: "dark", translucent: false, color: "", opacity: -1 },
         shape: { height: 32, idleWidth: 180, compactWidth: 260, radius: 12, ears: 8 },
-        behaviour: { cycleSeconds: 6, swipeHoldSeconds: 15, pausedMinutes: 5, openOnHover: false, coverLookup: true, lyrics: true, musicLyrics: true, pillLyrics: true, preferTraditional: true, dodgeWindows: false, peekSeconds: 4, lyricSourcesOff: [], pauseOnUnplug: true },
+        behaviour: { cycleSeconds: 6, swipeHoldSeconds: 15, pausedMinutes: 5, openOnHover: false, coverLookup: true, lyrics: true, musicLyrics: true, pillLyrics: true, preferTraditional: true, dodgeWindows: false, visibility: "", allScreens: false, peekSeconds: 4, lyricSourcesOff: [], pauseOnUnplug: true },
         weather: { city: "", latitude: 0, longitude: 0, fahrenheit: false, country: "", deviceLocation: true },
         quickButtons: { hidden: [] },
         devices: { read: true, lowLevels: ["10", "5"], main: "", mice: "" },
@@ -65,7 +65,10 @@ QtObject {
         property bool musicLyrics: prefs.defaults.behaviour.musicLyrics
         // The pill shows the line being sung instead of the title.
         property bool pillLyrics: prefs.defaults.behaviour.pillLyrics
-        // The island folds away while a window is under it, like a dock that dodges windows.
+        // One of L.VISIBILITY; empty until it's picked, and then dodgeWindows, the switch from before, counts.
+        property string visibility: prefs.defaults.behaviour.visibility
+        // On every screen, or only the primary one.
+        property bool allScreens: prefs.defaults.behaviour.allScreens
         property bool dodgeWindows: prefs.defaults.behaviour.dodgeWindows
         // How long Meta+N or the pointer at the top edge shows a folded-away pill.
         property int peekSeconds: prefs.defaults.behaviour.peekSeconds
@@ -217,6 +220,20 @@ QtObject {
         property bool date: prefs.defaults.panel.date
         // Times of day as 3:45 PM instead of 15:45, everywhere on the island.
         property bool hour12: prefs.defaults.panel.hour12
+    }
+
+    // A setting the file doesn't have yet makes Settings queue the whole group for saving while it's
+    // still reading it, so those not read yet would be saved as their defaults. Saying that a group
+    // changed, once all is read, queues it again as it is.
+    Component.onCompleted: {
+        for (const name in prefs) {
+            const group = prefs[name]
+            if (!(group instanceof Settings))
+                continue
+            const key = Object.keys(group).find(k => !["objectName", "category", "location"].includes(k) && typeof group[k + "Changed"] === "function")
+            if (key)
+                group[key + "Changed"]()
+        }
     }
 
     function reset() {

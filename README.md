@@ -63,8 +63,9 @@ cd build && ctest
 
 | Do this | What happens |
 |---|---|
-| Click the pill, or press Meta+Ctrl+N | Opens the panel |
-| Press Meta+Ctrl+N again, or Esc | Closes the panel |
+| Click the pill, or press Meta+Ctrl+N or Meta+Shift+N | Opens the panel. It stays open while you work in other windows |
+| Press the shortcut again, or Esc | Folds the panel back into the pill. For Esc, click the panel first if you were in another window |
+| Move the pointer to the bottom edge of the open panel, and click the bar that appears | Folds the panel back into the pill |
 | Press Meta+N | Shows the pill for a few seconds (Settings → Behaviour → Show for a moment), even if it is folded away; press it again to fold it away now |
 | Point at the pill | Shows the song title and a seek bar you can drag |
 | Scroll on the pill | Changes the volume, or the minutes left while the timer shows |
@@ -88,7 +89,20 @@ When you open the panel with Meta+Ctrl+N or a click, the keyboard works too:
 | Shift+← Shift+→ | Seek 5 seconds |
 | Esc | Close the open list, then the panel |
 
-You can change both shortcuts in System Settings → Shortcuts → Dynamic Island. To use Meta+V for clipboard history, first take Meta+V off Plasma's own clipboard popup there.
+You can change the shortcuts in System Settings → Shortcuts → Dynamic Island. To use Meta+V for clipboard history, first take Meta+V off Plasma's own clipboard popup there.
+
+### When it shows
+
+Settings → Behaviour → Visibility has the same choices as Plasma's panels:
+
+- **Always visible:** windows leave room for it at the top.
+- **Auto hide:** it's folded away until the pointer reaches the top edge or you press Meta+N. Alerts still come out.
+- **Dodge windows:** it folds away only while a window is under it.
+- **Windows go below:** it stays in front of windows.
+
+An app in full screen folds it away in all four.
+
+With more than one screen, Settings → Behaviour → Show on puts it on the primary screen or on all of them. On all of them alerts show everywhere, and the panel is open on one screen at a time: the shortcuts open it on the one you're working on, and move it there when it's open on another.
 
 ## What it does
 
@@ -120,7 +134,7 @@ Short alerts pop up in the pill for:
 
 Every notification is saved, even ones that never popped up (because of do not disturb, a locked screen, or the panel being open).
 
-Over a full-screen game or film, alerts still show for a moment. Notifications only show there if their app is on your urgent list or the notification is marked critical, unless you turn on "Show all notifications". You can turn each kind off under Settings → Alerts → Over full-screen apps.
+Over a full-screen game or film, alerts still show for a moment. Notifications only show there if their app is on your urgent list or the notification is marked critical, unless you turn on "All notifications". You can turn each kind off under Settings → Alerts → Over full-screen apps.
 
 ### Panel tabs
 
@@ -131,7 +145,7 @@ Over a full-screen game or film, alerts still show for a moment. Notifications o
 - **Notifications:** the saved ones from the last 7 days, grouped by app, with new ones marked. Click one to open its app. In Settings you choose how long they're kept and which kinds and apps are saved.
 - **To-Do:** add tasks, tick them off and clear the done ones.
 - **System:** how busy the processor is and how hot (a one minute graph), memory, graphics, drive space, battery, network speed, and the three apps using the most. Stop closes an app the normal way, after asking. It reads nothing while the tab is closed.
-- **Tools, each with its own tab:** clipboard history, notes, a shelf for dragged files, quick links to sites and folders, and a colour picker.
+- **Tools, each with its own tab:** clipboard history, notes, a shelf for dragged files (with the icons your file manager shows), quick links to sites and folders, and a colour picker.
 
 Deleting a note, clipboard item or task shows Undo for a few seconds.
 
@@ -152,7 +166,7 @@ The Devices tab shows the battery of every wireless device that's connected. One
 With one device showing (pick its name, or click its card), its settings are beside it. Only the ones the device says it has are there:
 
 - **AirPods:** noise control, adaptive strength, conversation awareness, personalized volume, noise cancelling with one AirPod, pausing when you fall asleep, tone volume, press speed, and press and hold time. The AirPods keep these.
-- **Logitech mice:** pointer speed and what the buttons do. A mouse forgets these when it's switched off, so the island keeps them (`mice` under `[devices]`) and puts them back when it comes on.
+- **Logitech mice:** pointer speed. A mouse forgets it when it's switched off, so the island keeps it (`mice` under `[devices]`) and puts it back when the mouse comes on.
 
 To stop the island from asking AirPods and the receiver, turn it off in Settings → Alerts (`read` under `[devices]`).
 

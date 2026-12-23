@@ -23,9 +23,9 @@ class LogitechReceiver : public QObject
     // There's a receiver, but no permission to read it.
     Q_PROPERTY(bool blocked READ blocked NOTIFY blockedChanged)
     // The ones switched on: [{ id, name, kind ("mouse", "keyboard", ...), battery (-1 unknown), charging,
-    // model, dpi, dpis (the ones it can do), buttons: [{ id, to, choices }] }]. The last three come a moment later.
+    // model, dpi, dpis (the ones it can do) }]. The last two come a moment later.
     Q_PROPERTY(QVariantList devices READ devices NOTIFY devicesChanged)
-    // What to put back when a device comes on, since it forgets: { model: { "dpi": 1200, "button:83": 86 } }.
+    // What to put back when a device comes on, since it forgets: { model: { "dpi": 1200 } }.
     Q_PROPERTY(QVariantMap saved MEMBER m_saved NOTIFY savedChanged)
 
 public:
@@ -38,7 +38,7 @@ public:
     QVariantList devices() const { return m_devices; }
     // Asks for the batteries again; they also report changes by themselves.
     Q_INVOKABLE void refresh();
-    // Changes "dpi" or "button:<id>" on the device with this id.
+    // Changes "dpi" on the device with this id.
     Q_INVOKABLE void set(const QString &id, const QString &key, int value);
 
     // Whether a hidraw device is the receiver's part to talk to, from its uevent text and report descriptor.
@@ -53,10 +53,6 @@ Q_SIGNALS:
     void savedChanged();
 
 private:
-    struct Button {
-        quint16 id = 0, to = 0;
-        quint8 flags = 0, group = 0, groups = 0;
-    };
     struct Device {
         QString name;
         int kind = 0;
@@ -67,24 +63,18 @@ private:
         // The battery feature being looked up or in use, and its number on this device (0 none yet).
         quint16 feature = 0;
         quint8 index = 0;
-        // The pointer speed and buttons: their feature numbers, and what was read so far.
+        // The pointer speed: its feature number, and what was read so far.
         bool detailsAsked = false;
-        quint8 dpiIndex = 0, buttonsIndex = 0;
+        quint8 dpiIndex = 0;
         int dpi = 0;
         QVariantList dpis;
-        QList<Button> buttons;
-        int buttonCount = 0;
-        bool buttonsRead = false;
-        // Just switched on: the saved settings go back on it.
-        bool restoreDpi = false, restoreButtons = false;
+        // Just switched on: the saved speed goes back on it.
+        bool restoreDpi = false;
     };
     static QString modelName(const Device &d);
-    static QVariantList choices(const Device &d, const Button &b);
     void askDetails(quint8 slot);
     void takeDpi(quint8 slot, const QByteArray &m);
-    void takeButtons(quint8 slot, const QByteArray &m);
     void sendDpi(quint8 slot, int dpi);
-    void sendButton(quint8 slot, quint16 id, quint16 to);
     void scan();
     void detach();
     void readAll();

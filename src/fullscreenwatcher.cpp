@@ -24,6 +24,16 @@ QDBusMessage scripting(const QString &method)
 {
     return QDBusMessage::createMethodCall(QStringLiteral("org.kde.KWin"), QStringLiteral("/Scripting"), QStringLiteral("org.kde.kwin.Scripting"), method);
 }
+
+// Whether that changed anything.
+bool setNames(QStringList &list, const QString &names)
+{
+    const QStringList now = names.split(QLatin1Char(','), Qt::SkipEmptyParts);
+    if (now == list)
+        return false;
+    list = now;
+    return true;
+}
 }
 
 FullScreenWatcher::FullScreenWatcher(QObject *parent)
@@ -52,50 +62,47 @@ void FullScreenWatcher::setEnabled(bool on)
     Q_EMIT enabledChanged();
 }
 
-void FullScreenWatcher::setScreenName(const QString &name)
-{
-    if (name == m_screen)
-        return;
-    m_screen = name;
-    Q_EMIT screenNameChanged();
-    update();
-}
-
-void FullScreenWatcher::reportActivated(const QString &output, bool fullScreen, const QString &resourceClass)
+void FullScreenWatcher::reportActivated(const QString &output, const QString &resourceClass, const QString &window)
 {
     if (resourceClass.isEmpty() || resourceClass == QLatin1String("dynamic-island"))
         return;
-    m_output = output;
-    m_fullScreen = fullScreen;
-    update();
+    m_window = window;
+    reportCurrent(output);
     Q_EMIT switched();
 }
 
-void FullScreenWatcher::reportFullScreen(const QString &output, bool fullScreen)
+void FullScreenWatcher::reportCurrent(const QString &output)
 {
-    m_output = output;
-    m_fullScreen = fullScreen;
-    update();
+    if (output == m_current)
+        return;
+    m_current = output;
+    Q_EMIT currentChanged();
+}
+
+void FullScreenWatcher::reportFullScreens(const QString &outputs)
+{
+    if (setNames(m_fullScreens, outputs))
+        Q_EMIT fullScreensChanged();
 }
 
 void FullScreenWatcher::reportCovered(const QString &outputs)
 {
-    m_covered = outputs.split(QLatin1Char(','), Qt::SkipEmptyParts);
-    update();
+    if (setNames(m_covered, outputs))
+        Q_EMIT coveredChanged();
 }
 
-void FullScreenWatcher::update()
+void FullScreenWatcher::reportPanels(const QString &outputs)
 {
-    const bool under = m_screen.isEmpty() ? !m_covered.isEmpty() : m_covered.contains(m_screen);
-    if (under != m_windowUnder) {
-        m_windowUnder = under;
-        Q_EMIT windowUnderChanged();
-    }
-    const bool on = m_fullScreen && (m_screen.isEmpty() || m_output == m_screen);
-    if (on == m_active)
+    if (setNames(m_panels, outputs))
+        Q_EMIT panelsChanged();
+}
+
+void FullScreenWatcher::reportPrimary(const QString &output)
+{
+    if (output == m_primary)
         return;
-    m_active = on;
-    Q_EMIT activeChanged();
+    m_primary = output;
+    Q_EMIT primaryChanged();
 }
 
 void FullScreenWatcher::setTakeOver(bool on)

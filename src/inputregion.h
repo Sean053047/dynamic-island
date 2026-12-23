@@ -24,12 +24,16 @@ public:
     // Lets the layer-shell surface take keyboard focus when clicked (OnDemand), or never.
     // Exclusive takes it straight away, for the panel opened with the shortcut.
     Q_INVOKABLE void setKeyboard(QWindow *window, bool on, bool exclusive = false);
+    // Makes a new window part of the desktop, at the top of the named screen. Call it before it shows.
+    Q_INVOKABLE void prepare(QWindow *window, const QString &screenName);
+    // How many pixels windows leave free at the top; 0 for none.
+    Q_INVOKABLE void setReserved(QWindow *window, int pixels);
     // Overlay sits above full-screen windows; Top, the usual layer, sits below them.
     Q_INVOKABLE void setLayer(QWindow *window, bool overlay);
     // KWin blurs what's behind the island's rounded shape (for the see-through look), or nothing.
-    Q_INVOKABLE void setBlur(QWindow *window, const QRectF &rect, qreal radius, bool on);
+    Q_INVOKABLE void setBlur(QWindow *window, const QRectF &rect, qreal radius, qreal topRadius, qreal ear, bool on);
     // The blur region: rect with rounded corners, as KWin takes it.
-    static QRegion roundedRegion(const QRectF &rect, qreal radius);
+    static QRegion roundedRegion(const QRectF &rect, qreal radius, qreal topRadius, qreal ear);
 
 private:
     // What KWin was last told for each window. Every call makes KWin a new blur object, and until its

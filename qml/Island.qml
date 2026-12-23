@@ -42,6 +42,9 @@ Item {
     palette.brightText: theme.brightText
     // What the window's blur should cover: the island's shape while it's visible.
     readonly property real blurRadius: notch.r
+    // The top corners, round on a pill only, and the notch's curves out to the screen edge.
+    readonly property real blurTopRadius: notch.topR
+    readonly property real blurEar: notch.ear
     // Folded away completely: nothing on the pill can be seen, so nothing on it moves. An animation
     // running there still has every frame drawn, and costs as much as a visible one.
     readonly property bool unseen: tucked && height < 0.5
@@ -101,7 +104,7 @@ Item {
     readonly property real historyChipWidth: showHistoryChip ? historyChip.width + 8 : 0
     signal notificationsLeft()
     // The clipboard and notes tabs need typing; the rest of the time the island never takes the keyboard.
-    readonly property bool wantsKeyboard: open && panelLoader.item !== null && (panelLoader.item.wantsKeyboard || openedByKeyboard || openedByClick)
+    readonly property bool wantsKeyboard: open && panelLoader.item !== null
     property bool systemControls: true
     property bool open: false
     readonly property bool hovered: hover.hovered
@@ -238,15 +241,16 @@ Item {
         alertTimer.interval = ms
         alertTimer.restart()
     }
-    // Opened with Meta+N: the pointer is usually elsewhere, so hover-out only closes it once
-    // the pointer has been on the panel (touched).
+    // The panel stays open until it's folded back with Esc or its shortcut, wherever the pointer or
+    // the keyboard goes meanwhile.
     property bool openedByKeyboard: false
     // Opened with a click on the pill: the keyboard works at once too (← → switch tabs). Not when
     // it opens on hover, which mustn't take the keyboard from the app being typed in.
     property bool openedByClick: false
-    readonly property bool keyboardExclusive: openedByKeyboard || openedByClick
-                                              || (panelLoader.item !== null && panelLoader.item.grabsKeyboard === true)
-    property bool touched: false
+    readonly property bool keyboardExclusive: !keyboardAway && (openedByKeyboard || openedByClick
+                                              || (panelLoader.item !== null && panelLoader.item.grabsKeyboard === true))
+    // Another app was clicked into: it has the keyboard until the panel is clicked again.
+    property bool keyboardAway: false
     // Opens straight to a tab from a shortcut (clipboard history), or closes when it's showing.
     function openTabFromKeyboard(tab) {
         if (open && panelLoader.item && panelLoader.item.tab === tab) {
@@ -293,6 +297,13 @@ Item {
         onTriggered: if (island.hovered || island.edgeHovered) restart(); else island.peekedByKeyboard = false
     }
     function toggleFromKeyboard() {
+        // Open, but behind the app that went full screen since: bring it forward.
+        if (open && coveredByFullScreen && !openedInFront) {
+            openedInFront = true
+            keyboardAway = false
+            openedByKeyboard = true
+            return
+        }
         if (open) {
             open = false
             return
@@ -300,15 +311,17 @@ Item {
         openedByKeyboard = true
         open = true
     }
-    onHoveredChanged: if (open && hovered) touched = true
     onOpenChanged: {
         if (open)
             peekedByKeyboard = false
         if (!open) {
+            panelDrawn = false
+            panelClip.frames = 0
             openedByKeyboard = false
             openedByClick = false
-            touched = false
         }
+        keyboardAway = false
+        openedInFront = open && coveredByFullScreen
         if (open) {
             startTab = firstTab()
             alert = null
@@ -379,7 +392,7 @@ Item {
     // Behind a full-screen app the pill folds into a sliver at the top edge; an alert grows out of it.
     property bool coveredByFullScreen: false
     property real sliverWidth: 120
-    // A window under the island's spot: it folds away like a dock that dodges windows.
+    // A window under the island's spot, or auto hide: it folds away like a dock.
     property bool coveredByWindow: false
     // Something keeps the island folded away unless it's shown for a moment. Hovering then never grows
     // it into the peek: the pointer is often still on it as it folds, and for the whole fold it would
@@ -393,9 +406,16 @@ Item {
     property bool edgeHovered: false
     readonly property var size: mode === "alert" ? L.alertSize(alert.kind, barHeight, cornerRadius, alert)
                               : tucked ? { w: sliverWidth, h: 0, r: 6 }
+                              : mode === "open" && !panelDrawn && closedSize ? closedSize
                               : sizes[mode]
+    // What it opens from.
+    property var closedSize: null
+    onSizeChanged: if (mode !== "open") closedSize = size
     // In front of the full-screen app while it has something to show, until it has folded away.
-    readonly property bool wantsFront: coveredByFullScreen && (open || alert !== null || height > 0.5)
+    // A panel left open from before stays behind it.
+    readonly property bool wantsFront: coveredByFullScreen && (open ? openedInFront : alert !== null || height > 0.5)
+    property bool openedInFront: false
+    onCoveredByFullScreenChanged: if (!coveredByFullScreen) openedInFront = false
     // Where the island sits in its parent; the window's input region must track position too, not just size.
     readonly property rect inputRect: Qt.rect(x, y, width, height)
 
@@ -411,12 +431,15 @@ Item {
     // Whether it's folding is read from where each animation is heading, not from `tucked`: closing
     // the panel straight into the fold changes the size before `tucked` reaches these bindings, and
     // the spring then took the height below zero, a flash.
+    // Back to the pill there's no spring either: from the panel's size it went far past, to a pill too
+    // small for its own content.
+    readonly property bool atRest: size.h <= barHeight
     Behavior on width {
         id: widthMotion
         NumberAnimation {
             readonly property bool fold: widthMotion.targetValue === island.sliverWidth
             duration: island.showsLyricLine ? 240 : (fold ? 260 : 350)
-            easing.type: island.showsLyricLine ? Easing.OutCubic : (fold ? Easing.InCubic : Easing.OutBack)
+            easing.type: fold && !island.showsLyricLine ? Easing.InCubic : island.showsLyricLine || island.atRest ? Easing.OutCubic : Easing.OutBack
             easing.overshoot: 1.2
         }
     }
@@ -425,7 +448,7 @@ Item {
         NumberAnimation {
             readonly property bool fold: heightMotion.targetValue === 0
             duration: fold ? 260 : 350
-            easing.type: fold ? Easing.InCubic : Easing.OutBack
+            easing.type: fold ? Easing.InCubic : island.atRest ? Easing.OutCubic : Easing.OutBack
             easing.overshoot: 1.2
         }
     }
@@ -482,8 +505,6 @@ Item {
         }
     }
 
-    // Layer-shell surfaces get no clicks outside their input region, so the open
-    // island closes when the pointer stays away for a moment instead.
     Timer {
         interval: 300
         running: island.openOnHover && island.hovered && !island.open && !island.menuOpen && island.mode !== "tour"
@@ -495,15 +516,6 @@ Item {
         interval: 500
         running: island.menuOpen && !island.hovered
         onTriggered: island.menuOpen = false
-    }
-
-    Timer {
-        id: closeTimer
-        interval: 600
-        // Stays open while typing a note or a search, even with the pointer elsewhere.
-        running: island.open && !island.hovered && !(panelLoader.item && panelLoader.item.typing)
-                 && (!island.openedByKeyboard || island.touched)
-        onTriggered: island.open = false
     }
 
     Timer {
@@ -1507,92 +1519,170 @@ Item {
             flyer.fly(art, target, panelLoader.item)
     }
 
-    Loader {
-        id: panelLoader
-        active: island.open
-        onLoaded: {
-            // The keys (← →, Tab, 1-9, Esc) go to the panel: left alone, focus stayed on the island itself.
-            item.forceActiveFocus()
-            island.panelReady()
-            island.flyCoverIn()
+    readonly property int panelSide: 18
+    readonly property int panelTop: 14
+    readonly property int panelBottom: 18
+    // The panel is built and has been drawn once, unseen. Only then does the island grow: started
+    // before, its animation spent its first part waiting for that and jumped to half its size.
+    property bool panelDrawn: false
+    onPanelDrawnChanged: if (panelDrawn) flyer.go()
+    Connections {
+        target: island.Window.window
+        enabled: island.open && !island.panelDrawn && panelLoader.item !== null
+        // Not right after that first frame, which takes long: its time would count as the animation's.
+        function onFrameSwapped() {
+            if (++panelClip.frames < 2)
+                island.Window.window.update()
+            else
+                island.panelDrawn = true
         }
-        focus: true
+    }
+    // For a window that isn't drawn at all.
+    Timer {
+        interval: 150
+        running: island.open && !island.panelDrawn && panelLoader.item !== null
+        onTriggered: island.panelDrawn = true
+    }
+    // Clipped while the island grows: what isn't uncovered yet would lie bare on the windows below.
+    Item {
+        id: panelClip
+        objectName: "panelClip"
+        property int frames: 0
         anchors.fill: parent
-        anchors.margins: 18
-        anchors.topMargin: 14
-        sourceComponent: HomePanel {
-            tab: island.requestedTab || island.startTab
-            fullWidth: island.sizes.open.w - panelLoader.anchors.leftMargin - panelLoader.anchors.rightMargin
-            fullHeight: island.openHeight - panelLoader.anchors.topMargin - panelLoader.anchors.bottomMargin
-            edgeSide: panelLoader.anchors.leftMargin
-            edgeBottom: panelLoader.anchors.bottomMargin
-            edgeRadius: notch.r
-            songClock: island.songClock
-            onCloseRequested: island.open = false
-            showJoin: island.glances.meetings !== false
-            onLinkRequested: url => {
-                island.open = false
-                island.linkRequested(url)
+        clip: !island.panelDrawn || island.width < island.size.w - 0.5 || island.height < island.size.h - 0.5
+        // Not 0, or it wouldn't be drawn.
+        opacity: island.panelDrawn ? 1 : 0.004
+        Behavior on opacity {
+            NumberAnimation { duration: 160 }
+        }
+
+        Loader {
+            id: panelLoader
+            active: island.open
+            onLoaded: {
+                // The keys (← →, Tab, 1-9, Esc) go to the panel: left alone, focus stayed on the island itself.
+                item.forceActiveFocus()
+                island.panelReady()
+                island.flyCoverIn()
             }
-            shelf: island.shelf
-            onShelfChanged: island.shelf = shelf
-            links: island.links
-            colors: island.colors
-            onColorPickRequested: {
-                island.open = false
-                island.colorPickRequested()
+            focus: true
+            // Its open size from the start, in its place on screen: the island uncovers it as it grows.
+            // Laid out again for every size on the way, the cards moved over each other.
+            x: (parent.width - width) / 2
+            y: island.panelTop
+            width: island.sizes.open.w - 2 * island.panelSide
+            height: island.sizes.open.h - island.panelTop - island.panelBottom
+            sourceComponent: HomePanel {
+                tab: island.requestedTab || island.startTab
+                fullWidth: island.sizes.open.w - island.panelSide - island.panelSide
+                fullHeight: island.openHeight - island.panelTop - island.panelBottom
+                edgeSide: island.panelSide
+                edgeBottom: island.panelBottom
+                edgeRadius: notch.r
+                songClock: island.songClock
+                onCloseRequested: island.open = false
+                showJoin: island.glances.meetings !== false
+                onLinkRequested: url => {
+                    island.open = false
+                    island.linkRequested(url)
+                }
+                shelf: island.shelf
+                onShelfChanged: island.shelf = shelf
+                links: island.links
+                colors: island.colors
+                onColorPickRequested: {
+                    island.open = false
+                    island.colorPickRequested()
+                }
+                onCopyRequested: text => island.copyRequested(text)
+                clipboard: island.clipboard
+                notes: island.notes
+                todos: island.todos
+                updatePackages: island.updatePackages
+                devices: island.devices
+                mainDevice: island.mainDevice
+                receiverBlocked: island.receiverBlocked
+                onMainDevicePicked: id => island.mainDevicePicked(id)
+                onDeviceSettingPicked: (id, key, value) => island.deviceSettingPicked(id, key, value)
+                onUpgradeRequested: {
+                    island.open = false
+                    island.upgradeRequested()
+                }
+                lyrics: island.lyrics
+                showLyrics: island.musicLyrics
+                onLyricsPicked: on => island.musicLyricsPicked(on)
+                holidays: island.holidays
+                observances: island.observances
+                history: island.history
+                newNotifications: island.newNotifications
+                onNotificationsLeft: island.notificationsLeft()
+                onNotificationClicked: (entry, origin) => {
+                    island.open = false
+                    island.notificationClicked(entry, origin)
+                }
+                player: island.player
+                playerChoices: island.playerChoices
+                onPlayerPicked: p => island.playerPicked(p)
+                artUrl: island.artUrl
+                musicTint: island.coverTinted ? island.coverTint : palette.brightText
+                accentTint: island.musicTint
+                timer: island.timer
+                weather: island.weather
+                calendar: island.calendar
+                now: island.now
+                showQuickButtons: island.systemControls
+                quickHidden: island.quickHidden
+                tabOrder: island.tabOrder
+                hiddenTabs: island.hiddenTabs
+                buttonOrder: island.buttonOrder
+                homeOrder: island.homeOrder
+                onArranged: (what, order) => island.arranged(what, order)
+                showTime: island.panelTime
+                showDate: island.panelDate
+                hour12: island.hour12
+                sound: island.sound
+                onSettingsRequested: {
+                    island.open = false
+                    island.settingsRequested()
+                }
             }
-            onCopyRequested: text => island.copyRequested(text)
-            clipboard: island.clipboard
-            notes: island.notes
-            todos: island.todos
-            updatePackages: island.updatePackages
-            devices: island.devices
-            mainDevice: island.mainDevice
-            receiverBlocked: island.receiverBlocked
-            onMainDevicePicked: id => island.mainDevicePicked(id)
-            onDeviceSettingPicked: (id, key, value) => island.deviceSettingPicked(id, key, value)
-            onUpgradeRequested: {
-                island.open = false
-                island.upgradeRequested()
-            }
-            lyrics: island.lyrics
-            showLyrics: island.musicLyrics
-            onLyricsPicked: on => island.musicLyricsPicked(on)
-            holidays: island.holidays
-            observances: island.observances
-            history: island.history
-            newNotifications: island.newNotifications
-            onNotificationsLeft: island.notificationsLeft()
-            onNotificationClicked: (entry, origin) => {
-                island.open = false
-                island.notificationClicked(entry, origin)
-            }
-            player: island.player
-            playerChoices: island.playerChoices
-            onPlayerPicked: p => island.playerPicked(p)
-            artUrl: island.artUrl
-            musicTint: island.coverTinted ? island.coverTint : palette.brightText
-            accentTint: island.musicTint
-            timer: island.timer
-            weather: island.weather
-            calendar: island.calendar
-            now: island.now
-            showQuickButtons: island.systemControls
-            quickHidden: island.quickHidden
-            tabOrder: island.tabOrder
-            hiddenTabs: island.hiddenTabs
-            buttonOrder: island.buttonOrder
-            homeOrder: island.homeOrder
-            onArranged: (what, order) => island.arranged(what, order)
-            showTime: island.panelTime
-            showDate: island.panelDate
-            hour12: island.hour12
-            sound: island.sound
-            onSettingsRequested: {
-                island.open = false
-                island.settingsRequested()
-            }
+        }
+    }
+
+    // The mouse's way to fold the panel back: a bar in the empty margin under its content, shown as
+    // the pointer comes near the bottom edge.
+    Item {
+        id: foldHandle
+        objectName: "foldHandle"
+        readonly property bool near: hover.hovered && hover.point.position.y > island.height - 56
+        readonly property bool shown: island.mode === "open" && (near || foldHover.hovered)
+                                      && !(panelLoader.item && panelLoader.item.arranging)
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        width: 260
+        height: island.panelBottom
+        enabled: shown
+        visible: opacity > 0
+        opacity: shown ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: 150 } }
+        Rectangle {
+            objectName: "foldBar"
+            anchors.centerIn: parent
+            width: foldHover.hovered ? 96 : 56
+            height: foldHover.hovered ? 5 : 4
+            radius: height / 2
+            color: island.palette.brightText
+            opacity: foldHover.hovered ? 0.9 : 0.4
+            Behavior on width { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+            Behavior on opacity { NumberAnimation { duration: 150 } }
+        }
+        HoverHandler {
+            id: foldHover
+            cursorShape: Qt.PointingHandCursor
+        }
+        MouseArea {
+            anchors.fill: parent
+            onClicked: island.open = false
         }
     }
 }

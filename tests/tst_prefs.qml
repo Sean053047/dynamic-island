@@ -28,6 +28,30 @@ TestCase {
         compare(L.toList(b.quickButtons.hidden), ["lock"])
     }
 
+    Component {
+        id: oldComp
+        Settings {
+            category: "behaviour"
+            property int peekSeconds
+            property bool tourSeen
+        }
+    }
+    // A config file from before a setting was added keeps what comes after it.
+    function test_new_setting_leaves_the_others_alone() {
+        const file = tc.file + "-older"
+        const old = createTemporaryObject(oldComp, tc, { location: file })
+        old.peekSeconds = 2
+        old.tourSeen = true
+        old.sync()
+        wait(700)
+        const p = createTemporaryObject(prefsComp, tc, { location: file })
+        compare(p.behaviour.peekSeconds, 2)
+        wait(700)
+        const again = createTemporaryObject(prefsComp, tc, { location: file })
+        compare(again.behaviour.peekSeconds, 2)
+        verify(again.behaviour.tourSeen)
+    }
+
     function test_full_screen_defaults() {
         const p = createTemporaryObject(prefsComp, tc, { location: tc.file + "-fs" })
         verify(p.fullScreen.levels)

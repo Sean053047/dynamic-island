@@ -1,5 +1,6 @@
 import QtQuick
 import org.kde.kirigami as Kirigami
+import Island
 
 // Files dropped on the island; drag one out to drop it into any app.
 Item {
@@ -12,12 +13,6 @@ Item {
     function setFiles(list) { edited(list) }
     function nameOf(url) {
         return decodeURIComponent(url.substring(url.lastIndexOf("/") + 1))
-    }
-    function iconOf(url) {
-        const ext = url.substring(url.lastIndexOf(".") + 1).toLowerCase()
-        return ext === "pdf" ? "application-pdf" : ["zip", "tar", "gz", "7z", "rar"].includes(ext) ? "application-x-archive"
-             : ["mp3", "flac", "ogg", "wav", "m4a"].includes(ext) ? "audio-x-generic" : ["mp4", "mkv", "webm", "mov"].includes(ext) ? "video-x-generic"
-             : "text-x-generic"
     }
     function isImage(url) {
         return /\.(png|jpe?g|webp|gif|bmp|svg)$/i.test(url)
@@ -106,20 +101,22 @@ Item {
                             radius: 12
                             color: dragArea.containsMouse ? palette.alternateBase : palette.base
                             clip: true
+                            // A picture shows itself, as in the file manager.
                             Image {
-                                visible: tab.isImage(file.modelData)
+                                id: picture
                                 anchors.fill: parent
-                                source: visible ? file.modelData : ""
+                                source: tab.isImage(file.modelData) ? file.modelData : ""
                                 sourceSize: Qt.size(112, 112)
                                 fillMode: Image.PreserveAspectCrop
                                 asynchronous: true
                             }
                             Kirigami.Icon {
-                                visible: !tab.isImage(file.modelData)
+                                objectName: "shelfIcon-" + file.index
+                                visible: picture.status !== Image.Ready
                                 anchors.centerIn: parent
-                                width: 32
-                                height: 32
-                                source: tab.iconOf(file.modelData)
+                                width: 48
+                                height: 48
+                                source: FileIcons.icon(file.modelData)
                             }
                         }
                         Text {

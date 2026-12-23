@@ -65,8 +65,8 @@ void WindowActivator::runScript(const QString &source)
             QFile::remove(path);
             return;
         }
-        QDBusConnection::sessionBus().asyncCall(QDBusMessage::createMethodCall(QStringLiteral("org.kde.KWin"), QStringLiteral("/Scripting/Script") + QString::number(id.value()),
-                                                                              QStringLiteral("org.kde.kwin.Script"), QStringLiteral("run")));
+        // Not Script<id>.run: the number can belong to another script (see FullScreenWatcher).
+        QDBusConnection::sessionBus().asyncCall(scripting(QStringLiteral("start")));
         // It has done its job by then; unloading keeps KWin's script list clean.
         QTimer::singleShot(2000, [name, path] {
             QDBusConnection::sessionBus().asyncCall(scripting(QStringLiteral("unloadScript")) << name);
@@ -135,4 +135,27 @@ void WindowActivator::activate(const QString &desktopEntry, const QString &title
     if (!isSafeEntry(desktopEntry))
         return;
     runScript(script(desktopEntry, titleHint, launch ? QDBusConnection::sessionBus().baseService() : QString()));
+}
+
+QString WindowActivator::giveBackScript(const QString &window)
+{
+    return QStringLiteral(
+               "const last = %1;\n"
+               "const here = w => !w.minimized && w.resourceClass !== \"dynamic-island\"\n"
+               "    && (w.onAllDesktops || !w.desktops || !w.desktops.length || w.desktops.indexOf(workspace.currentDesktop) >= 0)\n"
+               "    && (!w.activities || !w.activities.length || w.activities.indexOf(workspace.currentActivity) >= 0);\n"
+               "const now = workspace.activeWindow;\n"
+               // The settings window is the island's too, but no dock.
+               "if (now && now.resourceClass === \"dynamic-island\" && !now.normalWindow) {\n"
+               "    const all = workspace.stackingOrder.filter(here);\n"
+               // The last one can be the desktop itself; without it, the front window.
+               "    const w = all.find(w => String(w.internalId) === last) || all.filter(w => w.normalWindow).pop();\n"
+               "    if (w) workspace.activeWindow = w;\n"
+               "}\n")
+        .arg(quoted(window));
+}
+
+void WindowActivator::giveBack(const QString &window)
+{
+    runScript(giveBackScript(window));
 }

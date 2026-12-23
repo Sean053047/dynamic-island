@@ -25,7 +25,17 @@ Item {
     readonly property bool wantsLyrics: showLyrics && visible
     onWantsLyricsChanged: if (lyrics) lyrics.wanted = wantsLyrics
     onLyricsChanged: if (lyrics) lyrics.wanted = wantsLyrics
-    Component.onDestruction: if (lyrics) lyrics.wanted = false
+    property bool leaving: false
+    Component.onDestruction: {
+        leaving = true
+        if (lyrics)
+            lyrics.wanted = false
+    }
+    // The panel closing on another screen says it's done with them; this one isn't.
+    Connections {
+        target: music.lyrics
+        function onWantedChanged() { if (!music.leaving && !music.lyrics.wanted && music.wantsLyrics) music.lyrics.wanted = true }
+    }
     // There are lyrics to show: the player moves to the left and they take the right.
     readonly property bool split: player !== null && showLyrics && lyricsOn && (lyrics.state === "synced" || lyrics.state === "plain")
     // From the big player (0) to the small one with the lyrics beside it (1). First the player makes

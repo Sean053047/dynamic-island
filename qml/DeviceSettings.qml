@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls as QQC
 import "logic.js" as L
 
 // What can be changed on one device: a row for each of L.deviceSettings, with a switch, a few choices
@@ -37,7 +38,9 @@ Flickable {
                     anchors.right: control.left
                     anchors.rightMargin: 12
                     anchors.verticalCenter: parent.verticalCenter
-                    text: row.info.label
+                    // The icons don't say which mode is on; this does.
+                    text: row.info.label + (row.info.type === "modes" && row.at >= 0 ? "  <font color='" + palette.placeholderText + "'>" + row.info.choices[row.at].label + "</font>" : "")
+                    textFormat: Text.StyledText
                     color: palette.windowText
                     opacity: row.info.off ? 0.45 : 1
                     font.pixelSize: 13
@@ -48,7 +51,7 @@ Flickable {
                     anchors.right: parent.right
                     anchors.rightMargin: 4
                     height: parent.height
-                    width: row.info.type === "switch" ? 38 : row.info.type === "few" ? few.width : row.info.type === "many" ? 190 : 230
+                    width: row.info.type === "switch" ? 38 : few.visible ? few.width : 230
 
                     // On or off.
                     Rectangle {
@@ -76,10 +79,11 @@ Flickable {
                         }
                     }
 
-                    // A few choices, all in sight.
+                    // A few choices, all in sight: as words, or as icons with the word on hover.
                     Rectangle {
                         id: few
-                        visible: row.info.type === "few"
+                        readonly property bool icons: row.info.type === "modes"
+                        visible: row.info.type === "few" || icons
                         anchors.verticalCenter: parent.verticalCenter
                         width: fewRow.width + 4
                         height: 28
@@ -90,55 +94,44 @@ Flickable {
                             x: 2
                             y: 2
                             Repeater {
-                                model: row.info.type === "few" ? row.info.choices.length : 0
+                                model: few.visible ? row.info.choices.length : 0
                                 delegate: Rectangle {
                                     id: choice
                                     required property int index
                                     readonly property var one: row.info.choices[index] || ({ label: "", value: -1 })
                                     objectName: "choice-" + row.info.key + "-" + one.value
-                                    width: word.implicitWidth + 20
+                                    width: few.icons ? 44 : word.implicitWidth + 20
                                     height: 24
                                     radius: 12
                                     color: row.at === index ? palette.windowText : "transparent"
                                     Text {
                                         id: word
+                                        visible: !few.icons
                                         anchors.centerIn: parent
                                         text: choice.one.label
                                         color: row.at === choice.index ? palette.window : palette.windowText
                                         font.pixelSize: 12
                                     }
+                                    Loader {
+                                        anchors.centerIn: parent
+                                        active: few.icons
+                                        sourceComponent: NoiseIcon {
+                                            mode: choice.one.value
+                                            color: word.color
+                                        }
+                                    }
+                                    QQC.ToolTip.visible: few.icons && choiceArea.containsMouse
+                                    QQC.ToolTip.text: one.label
+                                    QQC.ToolTip.delay: 500
                                     MouseArea {
+                                        id: choiceArea
                                         anchors.fill: parent
+                                        hoverEnabled: true
                                         cursorShape: Qt.PointingHandCursor
                                         onClicked: if (row.at !== choice.index) list.changed(row.info.key, choice.one.value)
                                     }
                                 }
                             }
-                        }
-                    }
-
-                    // More of them: one at a time.
-                    Item {
-                        visible: row.info.type === "many"
-                        anchors.fill: parent
-                        Arrow {
-                            objectName: "back-" + row.info.key
-                            anchors.left: parent.left
-                            text: "◀"
-                            onClicked: row.step(-1)
-                        }
-                        Text {
-                            objectName: "value-" + row.info.key
-                            anchors.centerIn: parent
-                            text: row.at >= 0 ? row.info.choices[row.at].label : "–"
-                            color: palette.windowText
-                            font.pixelSize: 13
-                        }
-                        Arrow {
-                            objectName: "next-" + row.info.key
-                            anchors.right: parent.right
-                            text: "▶"
-                            onClicked: row.step(1)
                         }
                     }
 
@@ -180,30 +173,7 @@ Flickable {
                         }
                     }
                 }
-                function step(by) {
-                    const n = info.choices.length
-                    list.changed(info.key, info.choices[(Math.max(0, at) + by + n) % n].value)
-                }
             }
-        }
-    }
-
-    component Arrow: Text {
-        id: arrow
-        signal clicked()
-        anchors.verticalCenter: parent.verticalCenter
-        width: 28
-        height: 28
-        horizontalAlignment: Text.AlignHCenter
-        verticalAlignment: Text.AlignVCenter
-        color: arrowArea.containsMouse ? palette.accent : palette.windowText
-        font.pixelSize: 12
-        MouseArea {
-            id: arrowArea
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: arrow.clicked()
         }
     }
 }

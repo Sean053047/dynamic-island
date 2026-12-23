@@ -72,11 +72,13 @@ TestCase {
     function test_music_lyrics_switch() {
         const { prefs, win } = make()
         win.page = 1
-        const box = findChild(win.contentItem, "musicLyricsSwitch")
-        verify(box.checked)
-        box.toggle()
-        box.toggled()
+        const menu = findChild(win.contentItem, "lyricsPlaces")
+        prefs.behaviour.pillLyrics = true
+        compare(menu.displayText, "All")
+        menu.switched("musicLyrics", false)
         compare(prefs.behaviour.musicLyrics, false)
+        compare(menu.displayText, "Pill")
+        prefs.behaviour.musicLyrics = true
     }
 
     function test_panel_tabs() {
@@ -104,17 +106,45 @@ TestCase {
         prefs.quickButtons.hidden = was
     }
 
+    function test_visibility() {
+        const { prefs, win } = make()
+        prefs.behaviour.visibility = ""
+        prefs.behaviour.dodgeWindows = true
+        win.page = 1
+        const menu = findChild(win.contentItem, "visibilityPicker")
+        compare(menu.currentText, "Dodge windows")
+        compare(menu.note, "Folds away while a window is under it")
+        // Picked from the menu, whose options are only their names.
+        mouseClick(menu)
+        tryCompare(menu.popup, "opened", true)
+        const option = findChild(menu.popup.contentItem, "option_always")
+        compare(option.text, "Always visible")
+        mouseClick(option)
+        compare(prefs.behaviour.visibility, "always")
+        compare(menu.currentText, "Always visible")
+        prefs.behaviour.visibility = ""
+        prefs.behaviour.dodgeWindows = false
+    }
+
     function test_lyric_source_switch() {
         const { prefs, win } = make()
         prefs.behaviour.lyricSourcesOff = []
         win.page = 1
         waitForRendering(win.contentItem)
-        const box = findChild(win.contentItem, "lyricSource_lrcred")
+        const menu = findChild(win.contentItem, "lyricSources")
+        compare(menu.displayText, "All")
+        menu.popup.open()
+        tryCompare(menu.popup, "opened", true)
+        const box = findChild(menu.popup.contentItem, "option_lrcred")
         verify(box.checked)
         mouseClick(box)
         compare(L.toList(prefs.behaviour.lyricSourcesOff), ["lrcred"])
+        // It stays open for the next one.
+        verify(menu.popup.opened)
+        verify(!box.checked)
+        menu.popup.close()
         prefs.behaviour.lyrics = false
-        verify(!box.enabled)
+        verify(!menu.enabled)
         prefs.behaviour.lyrics = true
         prefs.behaviour.lyricSourcesOff = []
     }
@@ -162,6 +192,33 @@ TestCase {
         win.query = "a"
         compare(win.results.length, 0)
         verify(!findChild(win.contentItem, "searchEmpty").visible)
+    }
+
+    function test_search_reads_menus_and_explanations() {
+        const { win } = make()
+        win.query = "bmkg"
+        compare(win.results.map(r => r.label), ["Earthquakes"])
+        win.query = "sends artist"
+        compare(win.results.map(r => r.label), ["Look up on iTunes"])
+    }
+
+    function test_weather_place() {
+        const { prefs, win } = make()
+        win.page = 5
+        const menu = findChild(win.contentItem, "placePicker")
+        prefs.weather.city = "Hsinchu"
+        compare(menu.currentText, "A city I choose")
+        menu.chosen("ip")
+        compare(prefs.weather.city, "")
+        compare(prefs.weather.deviceLocation, false)
+        compare(menu.currentText, "IP address")
+        // Nothing changes until a city is found.
+        menu.chosen("city")
+        compare(menu.currentText, "A city I choose")
+        compare(prefs.weather.deviceLocation, false)
+        menu.chosen("device")
+        compare(prefs.weather.deviceLocation, true)
+        compare(menu.currentText, "Location service")
     }
 
     function test_search_enter_opens_first_result() {

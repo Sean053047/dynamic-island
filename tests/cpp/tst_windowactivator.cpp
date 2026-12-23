@@ -33,6 +33,12 @@ private Q_SLOTS:
         const QString evil = WindowActivator::script(QStringLiteral("x"), QStringLiteral("a\"; workspace.windowList().forEach(w => w.closeWindow()); \"\n"));
         QVERIFY(evil.contains(QStringLiteral("const hint = \"a\\\"; workspace.windowList().forEach(w => w.closeWindow()); \\\"\\n\".toLowerCase();")));
     }
+
+    void giveBackQuotesTheWindow()
+    {
+        const QString s = WindowActivator::giveBackScript(QStringLiteral("{a}\"; bad()"));
+        QVERIFY(s.contains(QStringLiteral("const last = \"{a}\\\"; bad()\";")));
+    }
 };
 
 QTEST_GUILESS_MAIN(TestWindowActivator)

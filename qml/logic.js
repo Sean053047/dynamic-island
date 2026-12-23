@@ -406,6 +406,25 @@ function toList(value) {
     return typeof value === "string" ? [value] : Array.from(value)
 }
 
+// When the island shows, as for Plasma's own panels.
+var VISIBILITY = [
+    { key: "always", label: "Always visible", note: "Windows leave room for it at the top" },
+    { key: "autohide", label: "Auto hide", note: "Comes back at the top edge, or with Meta+N" },
+    { key: "dodge", label: "Dodge windows", note: "Folds away while a window is under it" },
+    { key: "below", label: "Windows go below", note: "It stays in front of them" }
+]
+// dodge: the switch there was before.
+function visibility(key, dodge) {
+    return VISIBILITY.some(v => v.key === key) ? key : dodge ? "dodge" : "below"
+}
+
+// The screens the island goes on. waited: the primary one should be known by now.
+function islandScreens(all, names, primary, waited) {
+    if (all)
+        return names
+    return names.includes(primary) ? [primary] : waited ? names.slice(0, 1) : []
+}
+
 // The panel's tabs, quick buttons and Home cards in their default order. "divider" is the thin line
 // between the tabs; "|" starts Home's next column.
 var TAB_KEYS = ["home", "music", "timer", "mixer", "notifications", "divider", "todo", "devices", "system", "clipboard", "notes", "shelf", "links", "color"]
@@ -781,9 +800,9 @@ function parseLrc(text) {
 
 // Every lyrics source, best first, as listed in Settings; the first two are asked together.
 var lyricSources = [
-    { key: "betterlyrics", label: "BetterLyrics", note: "word by word" },
-    { key: "lrcred", label: "lrc.red", note: "word by word" },
-    { key: "lrclib", label: "LRCLIB", note: "line by line, the last choice" }
+    { key: "betterlyrics", label: "BetterLyrics", note: "Word by word" },
+    { key: "lrcred", label: "lrc.red", note: "Word by word" },
+    { key: "lrclib", label: "LRCLIB", note: "Line by line, the last choice" }
 ]
 
 // Which Chinese script a set of lyric lines is in: "trad", "simp", or "" when it isn't Chinese or
@@ -1318,16 +1337,12 @@ function deviceList(bt, podsState, bolt, podsSettings) {
                  charging: own.charging, bluetooth: true, pods: pods, settings: pods ? podsSettings || {} : {} }
     })
     return out.concat((bolt || []).map(d => ({ id: d.id, name: d.name, kind: d.kind, battery: d.battery, charging: d.charging, bluetooth: false, pods: null,
-        model: d.model || "", settings: { dpi: d.dpi || 0, dpis: d.dpis || [], buttons: d.buttons || [] },
+        model: d.model || "", settings: { dpi: d.dpi || 0, dpis: d.dpis || [] },
         icon: d.kind === "keyboard" ? "input-keyboard" : d.kind === "touchpad" ? "input-touchpad" : "input-mouse" })))
 }
 
-// What a mouse button can do, by Logitech's number for the button that does it.
-var MOUSE_BUTTONS = { 80: "Left click", 81: "Right click", 82: "Middle click", 83: "Back", 86: "Forward", 91: "Scroll left", 93: "Scroll right",
-                      195: "Gesture button", 196: "Wheel mode", 237: "Pointer speed", 253: "Pointer speed" }
-
-// The rows of settings for a device: only what it says it has. type: "switch" (1 on, 2 off), "few" or
-// "many" choices, or "slider". off: it does nothing right now.
+// The rows of settings for a device: only what it says it has. type: "switch" (1 on, 2 off), "few" choices,
+// "modes" (choices as icons), or "slider". off: it does nothing right now.
 function deviceSettings(d) {
     if (!d || !d.settings)
         return []
@@ -1335,7 +1350,7 @@ function deviceSettings(d) {
     const add = (key, label, type, more) => { if (s[key] !== undefined) rows.push(Object.assign({ key: key, label: label, type: type, value: s[key] }, more)) }
     const named = (...names) => names.map((n, i) => ({ value: i, label: n }))
     if (d.kind === "pods") {
-        add("noise", "Noise control", "few", { choices: [{ value: 1, label: "Off" }, { value: 3, label: "Transparency" }, { value: 4, label: "Adaptive" }, { value: 2, label: "Noise cancelling" }] })
+        add("noise", "Noise control", "modes", { choices: [{ value: 1, label: "Off" }, { value: 3, label: "Transparency" }, { value: 4, label: "Adaptive" }, { value: 2, label: "Noise cancelling" }] })
         add("adaptive", "Adaptive strength", "slider", { least: 0, most: 100, step: 5, unit: "%", off: s.noise !== 4 })
         add("talk", "Conversation awareness", "switch")
         add("autoVolume", "Personalized volume", "switch")
@@ -1349,10 +1364,6 @@ function deviceSettings(d) {
     const dpis = Array.from(s.dpis || [])
     if (dpis.length > 1 && s.dpi > 0)
         rows.push({ key: "dpi", label: "Pointer speed", type: "slider", value: s.dpi, least: dpis[0], most: dpis[dpis.length - 1], values: dpis, unit: " dpi" })
-    const name = id => MOUSE_BUTTONS[id] || "Button " + id
-    for (const b of Array.from(s.buttons || []))
-        rows.push({ key: "button:" + b.id, label: b.id === 253 ? "Button behind the wheel" : b.id === 82 ? "Wheel button" : name(b.id) + " button", type: "many", value: b.to,
-                    choices: Array.from(b.choices).map(c => ({ value: c, label: name(c) })) })
     return rows
 }
 

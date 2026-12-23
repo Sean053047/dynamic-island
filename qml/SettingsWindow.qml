@@ -74,11 +74,20 @@ QQC.ApplicationWindow {
         const editable = item.cursorPosition !== undefined
         if (!editable && typeof item.text === "string" && item.text.length > 1 && item.objectName !== "searchSkip") {
             const label = item.text.replace(/:$/, "").replace(/&/g, "")
-            const hay = (label + " " + pageTitle).toLowerCase()
+            const hay = (label + " " + (item.note || "") + " " + pageTitle).toLowerCase()
             const key = pageIndex + "|" + label
             if (!seen[key] && label !== pageTitle && words.every(w => hay.includes(w))) {
                 seen[key] = true
                 out.push({ label: label, page: pageIndex, pageTitle: pageTitle, item: item })
+            }
+        }
+        // What's in a menu, and the explanations, aren't on the page itself.
+        for (const o of item.options || []) {
+            const key = pageIndex + "|" + o.label
+            const hay = (o.label + " " + (o.note || "") + " " + pageTitle).toLowerCase()
+            if (!seen[key] && words.every(w => hay.includes(w))) {
+                seen[key] = true
+                out.push({ label: o.label, page: pageIndex, pageTitle: pageTitle, item: item })
             }
         }
         for (let c = 0; c < item.children.length; ++c)
@@ -202,19 +211,12 @@ QQC.ApplicationWindow {
                 title: "Look"
                 Kirigami.FormLayout {
                     Layout.fillWidth: true
-                    QQC.ButtonGroup { id: lookGroup }
-                    QQC.RadioButton {
+                    Choice {
+                        objectName: "lookPicker"
                         Kirigami.FormData.label: "Style:"
-                        text: "Notch, joined to the top edge"
-                        QQC.ButtonGroup.group: lookGroup
-                        checked: win.prefs.style.look === "notch"
-                        onToggled: win.prefs.style.look = "notch"
-                    }
-                    QQC.RadioButton {
-                        text: "Pill, floating below the edge"
-                        QQC.ButtonGroup.group: lookGroup
-                        checked: win.prefs.style.look === "pill"
-                        onToggled: win.prefs.style.look = "pill"
+                        options: [{ key: "notch", label: "Notch", note: "Joined to the top edge" }, { key: "pill", label: "Pill", note: "Floats a little below the edge" }]
+                        value: win.prefs.style.look
+                        onChosen: key => win.prefs.style.look = key
                     }
                     RowLayout {
                         Kirigami.FormData.label: "Accent colour:"
@@ -243,20 +245,19 @@ QQC.ApplicationWindow {
                             onClicked: accentDialog.open()
                         }
                     }
-                    QQC.CheckBox {
+                    Check {
                         objectName: "coverTint"
-                        text: "Tint music controls with the cover's colour"
+                        text: "Tint with the cover"
+                        note: "Music controls take the main colour of the song's cover"
                         checked: win.prefs.style.coverTint
                         onToggled: win.prefs.style.coverTint = checked
                     }
-                    QQC.ComboBox {
+                    Choice {
                         objectName: "themePicker"
                         Kirigami.FormData.label: "Colours:"
-                        textRole: "label"
-                        valueRole: "key"
-                        model: [{ key: "dark", label: "Dark" }, { key: "light", label: "Light" }, { key: "system", label: "Follow Plasma" }]
-                        currentIndex: Math.max(0, model.findIndex(m => m.key === win.prefs.style.theme))
-                        onActivated: win.prefs.style.theme = currentValue
+                        options: [{ key: "dark", label: "Dark" }, { key: "light", label: "Light" }, { key: "system", label: "Follow Plasma", note: "Dark or light, as Plasma's colour scheme is" }]
+                        value: win.prefs.style.theme
+                        onChosen: key => win.prefs.style.theme = key
                     }
                     RowLayout {
                         Kirigami.FormData.label: "Island colour:"
@@ -316,9 +317,10 @@ QQC.ApplicationWindow {
                         value: L.islandOpacity(win.prefs.style.opacity, win.prefs.style.translucent)
                         onMoved: v => win.prefs.style.opacity = v
                     }
-                    QQC.CheckBox {
+                    Check {
                         objectName: "translucent"
-                        text: "Blur what shows through"
+                        text: "Blur"
+                        note: "Blurs what shows through. Needs an opacity below 100%"
                         enabled: L.islandOpacity(win.prefs.style.opacity, win.prefs.style.translucent) < 100
                         checked: win.prefs.style.translucent
                         onToggled: {
@@ -336,20 +338,19 @@ QQC.ApplicationWindow {
                         from: 1; to: 15; suffix: ""
                         value: win.blur ? win.blur.strength : 12
                         onMoved: v => win.blur.strength = v
+                        note: "KWin has one blur strength for every window, so this changes the blur everywhere"
+                              + (win.blur && win.blur.effect === "better_blur_dx" ? " (Better Blur DX's setting)" : "")
                     }
                     QQC.Label {
-                        visible: win.blur !== null
-                        Layout.maximumWidth: 380
-                        wrapMode: Text.WordWrap
+                        visible: win.blur !== null && win.blur.effect === ""
                         opacity: 0.7
                         font: Kirigami.Theme.smallFont
-                        text: win.blur && win.blur.effect === "" ? "No blur effect is running in KWin."
-                            : "KWin has one blur strength for every window, so this changes the blur everywhere"
-                              + (win.blur && win.blur.effect === "better_blur_dx" ? " (Better Blur DX's setting)." : ".")
+                        text: "No blur effect is running in KWin."
                     }
-                    QQC.CheckBox {
+                    Check {
                         objectName: "liveBars"
-                        text: "Level bars follow the sound"
+                        text: "Live level bars"
+                        note: "The bars on the pill follow the sound"
                         checked: win.prefs.style.liveBars
                         onToggled: win.prefs.style.liveBars = checked
                     }
@@ -392,23 +393,19 @@ QQC.ApplicationWindow {
                         onMoved: v => win.prefs.shape.ears = v
                     }
                     Item { Kirigami.FormData.isSection: true }
-                    QQC.CheckBox {
+                    MultiChoice {
+                        objectName: "homeClock"
                         Kirigami.FormData.label: "Clock on Home:"
-                        text: "Time"
-                        checked: win.prefs.panel.time
-                        onToggled: win.prefs.panel.time = checked
+                        options: [{ key: "time", label: "Time" }, { key: "date", label: "Date" }]
+                        on: options.map(o => o.key).filter(k => win.prefs.panel[k])
+                        onSwitched: (key, on) => win.prefs.panel[key] = on
                     }
-                    QQC.CheckBox {
-                        text: "Date"
-                        checked: win.prefs.panel.date
-                        onToggled: win.prefs.panel.date = checked
-                    }
-                    QQC.CheckBox {
+                    Choice {
                         objectName: "hour12"
                         Kirigami.FormData.label: "Clock:"
-                        text: "12-hour (3:45 PM)"
-                        checked: win.prefs.panel.hour12
-                        onToggled: win.prefs.panel.hour12 = checked
+                        options: [{ key: "24", label: "24-hour", note: "15:45" }, { key: "12", label: "12-hour", note: "3:45 PM" }]
+                        value: win.prefs.panel.hour12 ? "12" : "24"
+                        onChosen: key => win.prefs.panel.hour12 = key === "12"
                     }
                 }
             }
@@ -434,65 +431,72 @@ QQC.ApplicationWindow {
                         value: win.prefs.behaviour.pausedMinutes
                         onMoved: v => win.prefs.behaviour.pausedMinutes = v
                     }
-                    QQC.CheckBox {
+                    Check {
                         Kirigami.FormData.label: "Headphones:"
-                        text: "Pause music when headphones or Bluetooth audio disconnect"
+                        text: "Pause when unplugged"
+                        note: "Pauses music when headphones or Bluetooth audio disconnect"
                         checked: win.prefs.behaviour.pauseOnUnplug
                         onToggled: win.prefs.behaviour.pauseOnUnplug = checked
                     }
-                    QQC.CheckBox {
+                    Check {
                         Kirigami.FormData.label: "Missing song covers:"
-                        text: "Look up on iTunes (sends the artist and title to Apple)"
+                        text: "Look up on iTunes"
+                        note: "Sends the artist and title to Apple"
                         checked: win.prefs.behaviour.coverLookup
                         onToggled: win.prefs.behaviour.coverLookup = checked
                     }
-                    QQC.CheckBox {
+                    Check {
                         objectName: "lyricsSwitch"
                         Kirigami.FormData.label: "Lyrics:"
-                        text: "Look up lyrics (sends the song to the sources below while lyrics are shown)"
+                        text: "Look up lyrics"
+                        note: "Sends the song to the lyrics sources while lyrics are shown"
                         checked: win.prefs.behaviour.lyrics
                         onToggled: win.prefs.behaviour.lyrics = checked
                     }
-                    QQC.CheckBox {
-                        objectName: "musicLyricsSwitch"
-                        text: "Show lyrics beside the player on the Music tab"
+                    MultiChoice {
+                        objectName: "lyricsPlaces"
+                        Kirigami.FormData.label: "Show lyrics on:"
                         enabled: win.prefs.behaviour.lyrics
-                        checked: win.prefs.behaviour.musicLyrics
-                        onToggled: win.prefs.behaviour.musicLyrics = checked
+                        options: [
+                            { key: "musicLyrics", label: "Music tab", note: "Beside the player" },
+                            { key: "pillLyrics", label: "Pill", note: "The line being sung, in place of the title" }
+                        ]
+                        on: options.map(o => o.key).filter(k => win.prefs.behaviour[k])
+                        onSwitched: (key, on) => win.prefs.behaviour[key] = on
                     }
-                    QQC.CheckBox {
-                        objectName: "pillLyricsSwitch"
-                        text: "Show the line being sung in place of the title on the pill"
+                    MultiChoice {
+                        objectName: "lyricSources"
+                        Kirigami.FormData.label: "Lyrics sources:"
                         enabled: win.prefs.behaviour.lyrics
-                        checked: win.prefs.behaviour.pillLyrics
-                        onToggled: win.prefs.behaviour.pillLyrics = checked
+                        options: L.lyricSources
+                        on: options.map(o => o.key).filter(k => !win.lyricSourcesOff.includes(k))
+                        onSwitched: (key, on) => win.prefs.behaviour.lyricSourcesOff = win.toggled(win.lyricSourcesOff, key, !on)
                     }
-                    QQC.CheckBox {
+                    Check {
                         objectName: "preferTraditionalSwitch"
-                        text: "Prefer traditional Chinese lyrics when a source has them"
+                        text: "Prefer traditional Chinese"
+                        note: "When a source has the lyrics in both"
                         enabled: win.prefs.behaviour.lyrics
                         checked: win.prefs.behaviour.preferTraditional
                         onToggled: win.prefs.behaviour.preferTraditional = checked
                     }
-                    Repeater {
-                        model: L.lyricSources
-                        delegate: QQC.CheckBox {
-                            required property var modelData
-                            required property int index
-                            objectName: "lyricSource_" + modelData.key
-                            Kirigami.FormData.label: index === 0 ? "Lyrics sources:" : ""
-                            text: modelData.label + " (" + modelData.note + ")"
-                            enabled: win.prefs.behaviour.lyrics
-                            checked: !win.lyricSourcesOff.includes(modelData.key)
-                            onToggled: win.prefs.behaviour.lyricSourcesOff = win.toggled(win.lyricSourcesOff, modelData.key, !checked)
-                        }
+                    Item { Kirigami.FormData.isSection: true }
+                    Choice {
+                        objectName: "screensPicker"
+                        Kirigami.FormData.label: "Show on:"
+                        options: [
+                            { key: "primary", label: "Primary screen", note: "Follows the screen that Plasma has as primary" },
+                            { key: "all", label: "All screens", note: "Alerts show on each; the panel is open on one at a time" }
+                        ]
+                        value: win.prefs.behaviour.allScreens ? "all" : "primary"
+                        onChosen: key => win.prefs.behaviour.allScreens = key === "all"
                     }
-                    QQC.CheckBox {
-                        objectName: "dodgeWindowsSwitch"
-                        Kirigami.FormData.label: "Hide:"
-                        text: "Fold away while a window is under the island (like a dock that dodges windows)"
-                        checked: win.prefs.behaviour.dodgeWindows
-                        onToggled: win.prefs.behaviour.dodgeWindows = checked
+                    Choice {
+                        objectName: "visibilityPicker"
+                        Kirigami.FormData.label: "Visibility:"
+                        options: L.VISIBILITY
+                        value: L.visibility(win.prefs.behaviour.visibility, win.prefs.behaviour.dodgeWindows)
+                        onChosen: key => win.prefs.behaviour.visibility = key
                     }
                     SliderRow {
                         objectName: "peekSeconds"
@@ -500,20 +504,14 @@ QQC.ApplicationWindow {
                         from: 1; to: 15; suffix: " s"
                         value: win.prefs.behaviour.peekSeconds
                         onMoved: v => win.prefs.behaviour.peekSeconds = v
+                        note: "How long Meta+N shows the island when it's folded away"
                     }
-                    QQC.ButtonGroup { id: openGroup }
-                    QQC.RadioButton {
+                    Choice {
+                        objectName: "openPicker"
                         Kirigami.FormData.label: "Open the panel:"
-                        text: "On click"
-                        QQC.ButtonGroup.group: openGroup
-                        checked: !win.prefs.behaviour.openOnHover
-                        onToggled: win.prefs.behaviour.openOnHover = false
-                    }
-                    QQC.RadioButton {
-                        text: "When the pointer rests on it"
-                        QQC.ButtonGroup.group: openGroup
-                        checked: win.prefs.behaviour.openOnHover
-                        onToggled: win.prefs.behaviour.openOnHover = true
+                        options: [{ key: "click", label: "On click" }, { key: "hover", label: "On hover", note: "When the pointer rests on the island" }]
+                        value: win.prefs.behaviour.openOnHover ? "hover" : "click"
+                        onChosen: key => win.prefs.behaviour.openOnHover = key === "hover"
                     }
                 }
             }
@@ -521,39 +519,36 @@ QQC.ApplicationWindow {
                 title: "Alerts"
                 Kirigami.FormLayout {
                     Layout.fillWidth: true
-                    Repeater {
-                        model: [
-                            { key: "levels", label: "Volume and brightness (hides Plasma's box)" },
-                            { key: "notifications", label: "Notifications (hides Plasma's popups)" },
-                            { key: "privacy", label: "Microphone and camera in use" },
-                            { key: "devices", label: "Bluetooth devices connecting" },
-                            { key: "meetings", label: "Join button for meetings" },
-                            { key: "power", label: "Charger plugged in or out" },
+                    MultiChoice {
+                        objectName: "alertKinds"
+                        Kirigami.FormData.label: "Show:"
+                        options: [
+                            { key: "levels", label: "Volume and brightness", note: "Hides Plasma's box" },
+                            { key: "notifications", label: "Notifications", note: "Hides Plasma's popups" },
+                            { key: "privacy", label: "Microphone and camera", note: "While an app uses them" },
+                            { key: "devices", label: "Bluetooth devices", note: "Connecting and disconnecting" },
+                            { key: "meetings", label: "Meetings", note: "A Join button when one starts" },
+                            { key: "power", label: "Charger", note: "Plugged in or out" },
                             { key: "jobs", label: "Downloads and file copies" },
-                            { key: "internet", label: "Internet down or back" },
+                            { key: "internet", label: "Internet", note: "Down or back" },
                             { key: "disk", label: "Drive almost full" },
-                            { key: "events", label: "Calendar events 5 minutes before" },
-                            { key: "quakes", label: "Earthquakes felt near you (Indonesia, from BMKG)" },
-                            { key: "vpn", label: "VPN connecting or dropping" },
+                            { key: "events", label: "Calendar events", note: "5 minutes before they start" },
+                            { key: "quakes", label: "Earthquakes", note: "Felt near you (Indonesia, from BMKG)" },
+                            { key: "vpn", label: "VPN", note: "Connecting or dropping" },
                             { key: "memory", label: "Memory almost full" },
                             { key: "heat", label: "Processor too hot" },
-                            { key: "deviceLow", label: "Low battery on AirPods, a mouse or another device" }
+                            { key: "deviceLow", label: "Low device battery", note: "AirPods, a mouse or another device" }
                         ]
-                        delegate: QQC.CheckBox {
-                            required property var modelData
-                            required property int index
-                            Kirigami.FormData.label: index === 0 ? "Show:" : ""
-                            text: modelData.label
-                            checked: win.prefs.show[modelData.key]
-                            onToggled: win.prefs.show[modelData.key] = checked
-                        }
+                        on: options.map(o => o.key).filter(k => win.prefs.show[k])
+                        onSwitched: (key, on) => win.prefs.show[key] = on
                     }
-
                     QQC.TextField {
                         objectName: "lowLevels"
                         Kirigami.FormData.label: "Low battery at:"
                         enabled: win.prefs.show.deviceLow
                         placeholderText: "10, 5"
+                        readonly property string note: "Percentages, with commas between them. Each is told once until the device is charged"
+                        Tip { text: parent.note; shown: parent.hovered }
                         text: L.lowLevels(win.prefs.devices.lowLevels).join(", ")
                         onEditingFinished: {
                             const levels = L.lowLevels(text)
@@ -561,39 +556,30 @@ QQC.ApplicationWindow {
                             text = Qt.binding(() => L.lowLevels(win.prefs.devices.lowLevels).join(", "))
                         }
                     }
-                    QQC.Label {
-                        text: "Percentages, with commas between them. Each is told once until the device is charged."
-                        opacity: 0.7
-                        font: Kirigami.Theme.smallFont
-                    }
-                    QQC.CheckBox {
+                    Check {
                         objectName: "readDevices"
                         Kirigami.FormData.label: "Devices:"
-                        text: "Read the battery of AirPods and of what's on a Logi Bolt receiver"
+                        text: "Read batteries"
+                        note: "Of AirPods, and of what's on a Logi Bolt receiver"
                         checked: win.prefs.devices.read
                         onToggled: win.prefs.devices.read = checked
                     }
 
                     // What still comes in front of a full-screen game or film.
                     Item { Kirigami.FormData.isSection: true }
-                    Repeater {
-                        model: [
+                    MultiChoice {
+                        objectName: "overFullScreen"
+                        Kirigami.FormData.label: "Over full-screen apps:"
+                        options: [
                             { key: "levels", label: "Volume and brightness" },
                             { key: "jobs", label: "Downloads and file copies" },
-                            { key: "privacy", label: "Microphone and camera in use" },
-                            { key: "devices", label: "Bluetooth devices connecting" },
-                            { key: "power", label: "Charger plugged in or out" },
-                            { key: "allNotifications", label: "Show all notifications" }
+                            { key: "privacy", label: "Microphone and camera" },
+                            { key: "devices", label: "Bluetooth devices" },
+                            { key: "power", label: "Charger" },
+                            { key: "allNotifications", label: "All notifications", note: "Without this, only from the urgent apps below" }
                         ]
-                        delegate: QQC.CheckBox {
-                            required property var modelData
-                            required property int index
-                            objectName: "fullScreen-" + modelData.key
-                            Kirigami.FormData.label: index === 0 ? "Over full-screen apps:" : ""
-                            text: modelData.label
-                            checked: win.prefs.fullScreen[modelData.key]
-                            onToggled: win.prefs.fullScreen[modelData.key] = checked
-                        }
+                        on: options.map(o => o.key).filter(k => win.prefs.fullScreen[k])
+                        onSwitched: (key, on) => win.prefs.fullScreen[key] = on
                     }
                     ColumnLayout {
                         Kirigami.FormData.label: "Urgent apps:"
@@ -708,59 +694,31 @@ QQC.ApplicationWindow {
                 title: "When idle"
                 Kirigami.FormLayout {
                     Layout.fillWidth: true
-                    QQC.ButtonGroup { id: idleGroup }
-                    Repeater {
-                        model: [
-                            { key: "glances", label: "Glances" },
-                            { key: "animation", label: "My animation" },
+                    Choice {
+                        objectName: "idlePicker"
+                        Kirigami.FormData.label: "Show:"
+                        options: [
+                            { key: "glances", label: "Glances", note: "The next thing worth knowing" },
+                            { key: "animation", label: "Animation", note: "One that's built in, or your own" },
                             { key: "nothing", label: "Nothing" }
                         ]
-                        delegate: QQC.RadioButton {
-                            required property var modelData
-                            required property int index
-                            Kirigami.FormData.label: index === 0 ? "Show:" : ""
-                            text: modelData.label
-                            QQC.ButtonGroup.group: idleGroup
-                            checked: win.prefs.idle.mode === modelData.key
-                            onToggled: win.prefs.idle.mode = modelData.key
-                        }
+                        value: win.prefs.idle.mode
+                        onChosen: key => win.prefs.idle.mode = key
                     }
-                    QQC.CheckBox {
+                    MultiChoice {
+                        objectName: "glances"
                         visible: win.prefs.idle.mode === "glances"
                         Kirigami.FormData.label: "Glances:"
-                        text: "Events starting in 30 minutes or less"
-                        checked: win.prefs.idle.events
-                        onToggled: win.prefs.idle.events = checked
-                    }
-                    QQC.CheckBox {
-                        visible: win.prefs.idle.mode === "glances"
-                        text: "Battery (warns at 15% or less)"
-                        checked: win.prefs.idle.battery
-                        onToggled: win.prefs.idle.battery = checked
-                    }
-                    QQC.CheckBox {
-                        visible: win.prefs.idle.mode === "glances"
-                        text: "Time"
-                        checked: win.prefs.idle.time
-                        onToggled: win.prefs.idle.time = checked
-                    }
-                    QQC.CheckBox {
-                        visible: win.prefs.idle.mode === "glances"
-                        text: "Weather"
-                        checked: win.prefs.idle.weather
-                        onToggled: win.prefs.idle.weather = checked
-                    }
-                    QQC.CheckBox {
-                        visible: win.prefs.idle.mode === "glances"
-                        text: "Pending system updates"
-                        checked: win.prefs.idle.updates
-                        onToggled: win.prefs.idle.updates = checked
-                    }
-                    QQC.CheckBox {
-                        visible: win.prefs.idle.mode === "glances"
-                        text: "Next task from the To-Do list"
-                        checked: win.prefs.idle.todo
-                        onToggled: win.prefs.idle.todo = checked
+                        options: [
+                            { key: "events", label: "Events", note: "Starting in 30 minutes or less" },
+                            { key: "battery", label: "Battery", note: "Warns at 15% or less" },
+                            { key: "time", label: "Time" },
+                            { key: "weather", label: "Weather" },
+                            { key: "updates", label: "System updates", note: "How many are waiting" },
+                            { key: "todo", label: "To-Do", note: "The next task on the list" }
+                        ]
+                        on: options.map(o => o.key).filter(k => win.prefs.idle[k])
+                        onSwitched: (key, on) => win.prefs.idle[key] = on
                     }
                     QQC.ComboBox {
                         id: artPicker
@@ -798,15 +756,10 @@ QQC.ApplicationWindow {
                             onClicked: animationDialog.open()
                         }
                     }
-                    QQC.Label {
+                    Check {
                         visible: win.prefs.idle.mode === "animation"
-                        text: "Point at the island to see it play."
-                        opacity: 0.7
-                        font: Kirigami.Theme.smallFont
-                    }
-                    QQC.CheckBox {
-                        visible: win.prefs.idle.mode === "animation"
-                        text: "Only play when the pointer is on the island"
+                        text: "Only play on hover"
+                        note: "It moves while the pointer is on the island, and stands still otherwise"
                         checked: win.prefs.idle.animateOnHoverOnly
                         onToggled: win.prefs.idle.animateOnHoverOnly = checked
                     }
@@ -834,9 +787,10 @@ QQC.ApplicationWindow {
                         currentIndex: Math.max(0, model.findIndex(m => m.key === win.prefs.calendar.holidays))
                         onActivated: win.prefs.calendar.holidays = currentValue
                     }
-                    QQC.CheckBox {
+                    Check {
                         objectName: "observances"
-                        text: "Include festivals and religious days, not only public holidays"
+                        text: "Include festivals"
+                        note: "Festivals and religious days too, not only public holidays"
                         enabled: L.holidayCountry(win.prefs.calendar.holidays, Qt.locale().name, win.placeCountry) !== ""
                         checked: win.prefs.calendar.observances
                         onToggled: win.prefs.calendar.observances = checked
@@ -887,6 +841,8 @@ QQC.ApplicationWindow {
                             // It's a secret link, so keep it off the screen.
                             echoMode: TextInput.Password
                             placeholderText: "Secret address in iCal format"
+                            readonly property string note: "Google Calendar → Settings → your calendar → Integrate calendar → Secret address in iCal format"
+                            Tip { text: parent.note; shown: parent.hovered }
                             onAccepted: addButton.clicked()
                         }
                         QQC.Button {
@@ -898,13 +854,6 @@ QQC.ApplicationWindow {
                                 newUrl.clear()
                             }
                         }
-                    }
-                    QQC.Label {
-                        text: "Google Calendar → Settings → your calendar → Integrate calendar → Secret address in iCal format."
-                        wrapMode: Text.Wrap
-                        Layout.maximumWidth: 300
-                        opacity: 0.7
-                        font: Kirigami.Theme.smallFont
                     }
                     RowLayout {
                         visible: win.calendar !== null && win.calendarUrls.length > 0
@@ -926,41 +875,33 @@ QQC.ApplicationWindow {
                 title: "Weather"
                 Kirigami.FormLayout {
                     Layout.fillWidth: true
-                    QQC.ButtonGroup { id: placeGroup }
-                    QQC.RadioButton {
-                        id: autoPlace
+                    Choice {
+                        id: placePicker
+                        objectName: "placePicker"
+                        // Picked, but no city found yet.
+                        property bool choosing: false
                         Kirigami.FormData.label: "Location:"
-                        text: "Find automatically"
-                        QQC.ButtonGroup.group: placeGroup
-                        checked: win.prefs.weather.city === ""
-                        onToggled: win.prefs.weather.city = ""
-                    }
-                    QQC.CheckBox {
-                        objectName: "deviceLocation"
-                        visible: autoPlace.checked
-                        text: "Use the system's location service"
-                        checked: win.prefs.weather.deviceLocation
-                        onToggled: win.prefs.weather.deviceLocation = checked
-                    }
-                    QQC.Label {
-                        visible: autoPlace.checked
-                        Layout.maximumWidth: 380
-                        wrapMode: Text.Wrap
-                        opacity: 0.7
-                        text: "More exact than your IP address, which is used when this is off or finds nothing. The service may send nearby Wi-Fi networks to its location provider."
-                    }
-                    QQC.RadioButton {
-                        id: manualPlace
-                        text: win.prefs.weather.city !== "" ? "Use " + win.prefs.weather.city : "Use a city I choose"
-                        QQC.ButtonGroup.group: placeGroup
-                        checked: win.prefs.weather.city !== ""
+                        options: [
+                            { key: "device", label: "Location service", note: "The system's, more exact than your IP address, which is used when it finds nothing. It may send nearby Wi-Fi networks to its location provider" },
+                            { key: "ip", label: "IP address", note: "Roughly where your internet connection is" },
+                            { key: "city", label: "A city I choose" }
+                        ]
+                        value: choosing || win.prefs.weather.city !== "" ? "city" : win.prefs.weather.deviceLocation ? "device" : "ip"
+                        onChosen: key => {
+                            choosing = key === "city"
+                            if (choosing)
+                                return
+                            win.prefs.weather.deviceLocation = key === "device"
+                            win.prefs.weather.city = ""
+                        }
                     }
                     RowLayout {
-                        visible: manualPlace.checked
+                        Kirigami.FormData.label: "City:"
+                        visible: placePicker.value === "city"
                         QQC.TextField {
                             id: cityField
                             Layout.preferredWidth: 200
-                            placeholderText: "City name"
+                            placeholderText: win.prefs.weather.city || "City name"
                             onAccepted: findButton.clicked()
                         }
                         QQC.Button {
@@ -972,22 +913,15 @@ QQC.ApplicationWindow {
                     }
                     QQC.Label {
                         id: cityStatus
-                        visible: manualPlace.checked && text !== ""
+                        visible: placePicker.value === "city" && text !== ""
                         opacity: 0.7
                     }
-                    QQC.ButtonGroup { id: unitGroup }
-                    QQC.RadioButton {
+                    Choice {
+                        objectName: "unitPicker"
                         Kirigami.FormData.label: "Temperature:"
-                        text: "Celsius (°C)"
-                        QQC.ButtonGroup.group: unitGroup
-                        checked: !win.prefs.weather.fahrenheit
-                        onToggled: win.prefs.weather.fahrenheit = false
-                    }
-                    QQC.RadioButton {
-                        text: "Fahrenheit (°F)"
-                        QQC.ButtonGroup.group: unitGroup
-                        checked: win.prefs.weather.fahrenheit
-                        onToggled: win.prefs.weather.fahrenheit = true
+                        options: [{ key: "c", label: "Celsius (°C)" }, { key: "f", label: "Fahrenheit (°F)" }]
+                        value: win.prefs.weather.fahrenheit ? "f" : "c"
+                        onChosen: key => win.prefs.weather.fahrenheit = key === "f"
                     }
                 }
             }
@@ -999,7 +933,13 @@ QQC.ApplicationWindow {
                     spacing: Kirigami.Units.gridUnit * 3
                     ColumnLayout {
                         Layout.alignment: Qt.AlignTop
-                        Kirigami.Heading { text: "Tabs"; level: 4 }
+                        Kirigami.Heading {
+                            text: "Tabs"
+                            level: 4
+                            readonly property string note: "Hold down a tab in the panel to change their order. One you turn off keeps its content, and still opens when something needs it: a file dropped on the island, or the clipboard shortcut"
+                            HoverHandler { id: tabsHover }
+                            Tip { text: parent.note; shown: tabsHover.hovered }
+                        }
                         Repeater {
                             model: L.TAB_KEYS.filter(k => k !== "divider")
                             delegate: QQC.CheckBox {
@@ -1015,11 +955,17 @@ QQC.ApplicationWindow {
                     }
                     ColumnLayout {
                         Layout.alignment: Qt.AlignTop
-                        Kirigami.Heading { text: "Quick buttons"; level: 4 }
+                        Kirigami.Heading {
+                            text: "Quick buttons"
+                            level: 4
+                            readonly property string note: "Hold one down in the panel to change their order"
+                            HoverHandler { id: buttonsHover }
+                            Tip { text: parent.note; shown: buttonsHover.hovered }
+                        }
                         Repeater {
                             model: [
                                 { key: "battery", label: "Battery" },
-                                { key: "device", label: "Battery of a connected device" },
+                                { key: "device", label: "Device battery", note: "Of a connected device" },
                                 { key: "volume", label: "Volume" },
                                 { key: "wifi", label: "Wi-Fi" },
                                 { key: "bluetooth", label: "Bluetooth" },
@@ -1028,23 +974,16 @@ QQC.ApplicationWindow {
                                 { key: "screenshot", label: "Screenshot" },
                                 { key: "lock", label: "Lock screen" }
                             ]
-                            delegate: QQC.CheckBox {
+                            delegate: Check {
                                 required property var modelData
                                 objectName: "showButton_" + modelData.key
                                 text: modelData.label
+                                note: modelData.note || ""
                                 checked: !win.hiddenButtons.includes(modelData.key)
                                 onToggled: win.prefs.quickButtons.hidden = win.toggled(win.hiddenButtons, modelData.key, !checked)
                             }
                         }
                     }
-                }
-                QQC.Label {
-                    Layout.leftMargin: Kirigami.Units.largeSpacing * 3
-                    Layout.maximumWidth: 460
-                    wrapMode: Text.WordWrap
-                    text: "Hold down a tab or a quick button in the panel to change their order. A tab you turn off keeps its content, and still opens when something needs it: a file dropped on the island, or the clipboard shortcut."
-                    opacity: 0.7
-                    font: Kirigami.Theme.smallFont
                 }
             }
             Page {
@@ -1095,6 +1034,8 @@ QQC.ApplicationWindow {
                         Kirigami.FormData.label: "Add a link:"
                         Layout.preferredWidth: 280
                         placeholderText: "Site or folder, e.g. ~/Documents"
+                        readonly property string note: "Opens from the panel's Quick links tab"
+                        Tip { text: parent.note; shown: parent.hovered }
                         onAccepted: addLink.clicked()
                     }
                     RowLayout {
@@ -1117,11 +1058,6 @@ QQC.ApplicationWindow {
                             }
                         }
                     }
-                    QQC.Label {
-                        text: "They open from the island's Quick links tab."
-                        opacity: 0.7
-                        font: Kirigami.Theme.smallFont
-                    }
                 }
             }
             Page {
@@ -1143,13 +1079,10 @@ QQC.ApplicationWindow {
                     }
                     QQC.Button {
                         text: "Reset to defaults"
+                        readonly property string note: "Your calendars and animation file are kept"
+                        Tip { text: parent.note; shown: parent.hovered }
                         icon.name: "edit-reset"
                         onClicked: win.prefs.reset()
-                    }
-                    QQC.Label {
-                        text: "Your calendars and animation file are kept."
-                        opacity: 0.7
-                        font: Kirigami.Theme.smallFont
                     }
                 }
             }
@@ -1225,7 +1158,10 @@ QQC.ApplicationWindow {
         property int to
         property int value
         property string suffix
+        property string note: ""
         signal moved(int v)
+        HoverHandler { id: rowHover }
+        Tip { text: row.note; shown: rowHover.hovered }
         QQC.Slider {
             Layout.preferredWidth: 200
             from: row.from
@@ -1237,6 +1173,116 @@ QQC.ApplicationWindow {
         QQC.Label {
             text: row.value + row.suffix
             Layout.minimumWidth: 60
+        }
+    }
+
+    // An explanation that pops up while its setting is pointed at: under it, or beside an option in
+    // an open menu, so it doesn't cover the other options.
+    component Tip: QQC.ToolTip {
+        id: tip
+        property bool shown: false
+        property bool beside: false
+        delay: 350
+        visible: shown && text !== ""
+        x: 0
+        y: beside ? (parent.height - height) / 2 : parent.height + 4
+        onAboutToShow: if (beside) {
+            const right = parent.mapToItem(win.contentItem, parent.width, 0).x
+            x = right + 14 + implicitWidth < win.width ? parent.width + 10 : -implicitWidth - 10
+        }
+        contentItem: QQC.Label {
+            text: tip.text
+            wrapMode: Text.WordWrap
+            width: Math.min(implicitWidth, 260)
+            Component.onCompleted: tip.contentWidth = Qt.binding(() => Math.min(metrics.advanceWidth + 2, 260))
+            TextMetrics { id: metrics; font: tip.font; text: tip.text }
+        }
+    }
+
+    component Check: QQC.CheckBox {
+        id: check
+        property string note: ""
+        Tip { text: check.note; shown: check.hovered }
+    }
+
+    // One of several, from a menu. options: [{ key, label, note }].
+    component Choice: QQC.ComboBox {
+        id: choice
+        property var options: []
+        property string value
+        readonly property string note: currentIndex >= 0 && options[currentIndex] ? options[currentIndex].note || "" : ""
+        signal chosen(string key)
+        Layout.preferredWidth: 230
+        // Scrolling the page past it mustn't change it.
+        wheelEnabled: false
+        textRole: "label"
+        valueRole: "key"
+        model: options
+        currentIndex: Math.max(0, options.findIndex(o => o.key === value))
+        onActivated: index => chosen(options[index].key)
+        Tip { text: choice.note; shown: choice.hovered && !choice.popup.visible }
+        delegate: QQC.ItemDelegate {
+            id: option
+            required property var modelData
+            required property int index
+            objectName: "option_" + modelData.key
+            width: ListView.view ? ListView.view.width : implicitWidth
+            text: modelData.label
+            highlighted: choice.highlightedIndex === index
+            Tip { beside: true; text: option.modelData.note || ""; shown: option.highlighted && choice.popup.visible }
+        }
+    }
+
+    // Any of several, from a menu that stays open while they're ticked. on: the keys that are.
+    component MultiChoice: QQC.ComboBox {
+        id: multi
+        property var options: []
+        property var on: []
+        signal switched(string key, bool on)
+        Layout.preferredWidth: 230
+        wheelEnabled: false
+        model: [""]
+        displayText: {
+            const names = options.filter(o => on.includes(o.key)).map(o => o.label)
+            return names.length === 0 ? "None" : names.length === options.length ? "All"
+                 : names.length <= 2 && names.join(", ").length <= 26 ? names.join(", ") : names.length + " of " + options.length
+        }
+        popup: QQC.Popup {
+            y: multi.height
+            width: multi.width
+            margins: 8
+            padding: 6
+            focus: true
+            closePolicy: QQC.Popup.CloseOnEscape | QQC.Popup.CloseOnPressOutsideParent
+            implicitHeight: Math.min(list.implicitHeight + topPadding + bottomPadding, win.height - 40)
+            onOpened: if (boxes.count) boxes.itemAt(0).forceActiveFocus()
+            contentItem: Flickable {
+                clip: true
+                contentHeight: list.implicitHeight
+                boundsBehavior: Flickable.StopAtBounds
+                QQC.ScrollBar.vertical: QQC.ScrollBar {}
+                Column {
+                    id: list
+                    width: parent.width
+                    Repeater {
+                        id: boxes
+                        model: multi.options
+                        delegate: QQC.CheckBox {
+                            id: box
+                            required property var modelData
+                            required property int index
+                            objectName: "option_" + modelData.key
+                            width: list.width
+                            text: modelData.label
+                            checked: multi.on.includes(modelData.key)
+                            onToggled: multi.switched(modelData.key, checked)
+                            Keys.onUpPressed: if (index > 0) boxes.itemAt(index - 1).forceActiveFocus(Qt.TabFocusReason)
+                            Keys.onDownPressed: if (index < boxes.count - 1) boxes.itemAt(index + 1).forceActiveFocus(Qt.TabFocusReason)
+                            Tip { beside: true; text: box.modelData.note || ""; shown: (box.hovered || box.visualFocus) && multi.popup.visible }
+                        }
+                    }
+                }
+            }
         }
     }
 }

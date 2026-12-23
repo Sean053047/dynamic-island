@@ -150,7 +150,6 @@ private Q_SLOTS:
         QCOMPARE(d.value("kind").toString(), "mouse");
         QCOMPARE(d.value("battery").toInt(), 55);
         QCOMPARE(got(), "1002000c220100");
-        QCOMPARE(got(), "1002000d1b0400");
         QVERIFY(!d.value("charging").toBool());
         // It says by itself that it's charging.
         say("11020800 38 04 01");
@@ -171,7 +170,7 @@ private Q_SLOTS:
         ::close(fd[1]);
         QTRY_VERIFY(r.devices().isEmpty());
     }
-    // Speed and buttons of a mouse, as recorded from an M750 (with fewer buttons).
+    // The speed of a mouse, as recorded from an M750.
     void boltMouseSettings()
     {
         int fd[2];
@@ -187,7 +186,7 @@ private Q_SLOTS:
             QTest::qWait(20);
         };
         LogitechReceiver r;
-        r.setProperty("saved", QVariantMap{{"b02c", QVariantMap{{"dpi", 1200}, {"button:83", 86}}}});
+        r.setProperty("saved", QVariantMap{{"b02c", QVariantMap{{"dpi", 1200}}}});
         r.attach(fd[0]);
         say("1002410002 2cb0");
         say("1102000a 08");
@@ -207,30 +206,8 @@ private Q_SLOTS:
         QCOMPARE(d.value("dpi").toInt(), 1200);
         QCOMPARE(d.value("dpis").toList().size(), 37);
         QCOMPARE(d.value("dpis").toList().last().toInt(), 4000);
-        // Three buttons: left, back, forward. Back does forward's work, as saved.
-        say("1102000d 09");
-        QCOMPARE(got(), "1002090d000000");
-        say("1102090d 03");
-        QCOMPARE(got(), "1002091d000000");
-        say("1102091d 0050 0038 01 00 01 00 04");
-        QCOMPARE(got(), "1002091d010000");
-        say("1102091d 0053 003c 31 00 02 03 0d");
-        QCOMPARE(got(), "1002091d020000");
-        say("1102091d 0056 003e 31 00 02 03 0d");
-        QCOMPARE(got(), "1002092d005000");
-        say("1102092d 0050 00 0050");
-        QCOMPARE(got(), "1002092d005300");
-        say("1102092d 0053 00 0053");
-        QCOMPARE(got(), "1102093d0053000056" + QByteArray(22, '0'));
-        QCOMPARE(got(), "1002092d005600");
-        say("1102092d 0056 00 0056");
-        const QVariantList buttons = r.devices().at(0).toMap().value("buttons").toList();
-        QCOMPARE(buttons.size(), 2);
-        QCOMPARE(buttons.at(0).toMap().value("to").toInt(), 86);
-        QCOMPARE(buttons.at(0).toMap().value("choices").toList(), (QVariantList{80, 83, 86}));
         // Only what it can do is sent.
         r.set("bolt:b02c:2", "dpi", 1234);
-        r.set("bolt:b02c:2", "button:83", 253);
         r.set("bolt:b02c:3", "dpi", 800);
         QCOMPARE(got(), "");
         r.set("bolt:b02c:2", "dpi", 800);

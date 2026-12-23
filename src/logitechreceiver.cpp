@@ -18,11 +18,8 @@ constexpr quint8 kUs = 0x0a;
 constexpr quint16 kUnifiedBattery = 0x1004;
 constexpr quint16 kOldBattery = 0x1000;
 constexpr quint16 kDpi = 0x2201;
-constexpr quint16 kButtons = 0x1b04;
-// Their own marks, to tell the answers apart.
+// Its own mark, to tell the answers apart.
 constexpr quint8 kUsDpi = 0x0c;
-constexpr quint8 kUsButtons = 0x0d;
-constexpr quint8 kCanRemap = 0x10;
 
 QByteArray shortMessage(quint8 slot, quint8 a, quint8 b, quint8 p0 = 0, quint8 p1 = 0, quint8 p2 = 0)
 {
@@ -221,7 +218,7 @@ void LogitechReceiver::take(const QByteArray &m)
         d.kind = at(4) & 0x0f;
         const bool on = !(at(4) & 0x40);
         if (on && !d.online) {
-            d.restoreDpi = d.restoreButtons = true;
+            d.restoreDpi = true;
             d.detailsAsked = false;
         }
         d.online = on;
@@ -248,10 +245,6 @@ void LogitechReceiver::take(const QByteArray &m)
         return;
     if ((how & 0x0f) == kUsDpi) {
         takeDpi(slot, m);
-        return;
-    }
-    if ((how & 0x0f) == kUsButtons) {
-        takeButtons(slot, m);
         return;
     }
     // Where the feature asked for is on this device; 0 when it has none.
@@ -313,12 +306,6 @@ void LogitechReceiver::askDetails(quint8 slot)
         send(shortMessage(slot, 0x00, kUsDpi, kDpi >> 8, kDpi & 0xff));
     else
         send(shortMessage(slot, d.dpiIndex, (d.dpis.isEmpty() ? 0x10 : 0x20) | kUsDpi));
-    if (d.buttonsIndex == 0)
-        send(shortMessage(slot, 0x00, kUsButtons, kButtons >> 8, kButtons & 0xff));
-    else if (!d.buttonsRead)
-        send(shortMessage(slot, d.buttonsIndex, kUsButtons));
-    else if (d.restoreButtons)
-        send(shortMessage(slot, d.buttonsIndex, 0x20 | kUsButtons, d.buttons.at(0).id >> 8, d.buttons.at(0).id & 0xff));
 }
 
 // Pointer speed: 0x1 the ones it can do, 0x2 the one now, 0x3 change it. All for its first sensor.
@@ -374,82 +361,9 @@ void LogitechReceiver::takeDpi(quint8 slot, const QByteArray &m)
     }
 }
 
-// Buttons: 0x0 how many, 0x1 what each is, 0x2 what it does now, 0x3 change that. One question at a
-// time: a burst of them is refused.
-void LogitechReceiver::takeButtons(quint8 slot, const QByteArray &m)
-{
-    if (m.size() < 20)
-        return;
-    Device &d = m_slots[slot];
-    const auto at = [&m](qsizetype i) { return quint8(m.at(i)); };
-    const auto askNow = [&](const Button &b) { send(shortMessage(slot, d.buttonsIndex, 0x20 | kUsButtons, b.id >> 8, b.id & 0xff)); };
-    if (at(2) == 0) {
-        d.buttonsIndex = at(4);
-        if (d.buttonsIndex != 0)
-            send(shortMessage(slot, d.buttonsIndex, kUsButtons));
-        return;
-    }
-    if (at(2) != d.buttonsIndex)
-        return;
-    const quint16 id = quint16(at(4) << 8 | at(5));
-    switch (at(3) >> 4) {
-    case 0:
-        d.buttons.clear();
-        d.buttonCount = at(4);
-        if (d.buttonCount > 0)
-            send(shortMessage(slot, d.buttonsIndex, 0x10 | kUsButtons, 0));
-        break;
-    case 1: {
-        if (d.buttonsRead || d.buttons.size() >= d.buttonCount)
-            break;
-        Button b;
-        b.id = b.to = id;
-        b.flags = at(8);
-        b.group = at(10);
-        b.groups = at(11);
-        d.buttons.append(b);
-        if (d.buttons.size() < d.buttonCount) {
-            send(shortMessage(slot, d.buttonsIndex, 0x10 | kUsButtons, quint8(d.buttons.size())));
-        } else {
-            d.buttonsRead = true;
-            askNow(d.buttons.at(0));
-        }
-        break;
-    }
-    case 2: {
-        for (int i = 0; i < d.buttons.size(); ++i) {
-            Button &b = d.buttons[i];
-            if (b.id != id)
-                continue;
-            const quint16 to = quint16(at(7) << 8 | at(8));
-            b.to = to != 0 ? to : id;
-            const int saved = m_saved.value(modelName(d)).toMap().value(QStringLiteral("button:%1").arg(id)).toInt();
-            if (d.restoreButtons && saved != b.to && choices(d, b).contains(saved)) {
-                b.to = quint16(saved);
-                sendButton(slot, id, b.to);
-            }
-            if (i + 1 < d.buttons.size()) {
-                askNow(d.buttons.at(i + 1));
-            } else {
-                d.restoreButtons = false;
-                publish();
-            }
-            break;
-        }
-        break;
-    }
-    }
-}
-
 void LogitechReceiver::sendDpi(quint8 slot, int dpi)
 {
     send(longMessage(slot, m_slots[slot].dpiIndex, 0x30 | kUsDpi, QByteArray(1, 0) + two(dpi)));
-}
-
-void LogitechReceiver::sendButton(quint8 slot, quint16 id, quint16 to)
-{
-    // The 0 leaves its other options as they are.
-    send(longMessage(slot, m_slots[slot].buttonsIndex, 0x30 | kUsButtons, two(id) + char(0) + two(to)));
 }
 
 void LogitechReceiver::set(const QString &id, const QString &key, int value)
@@ -461,12 +375,6 @@ void LogitechReceiver::set(const QString &id, const QString &key, int value)
             sendDpi(it.key(), value);
             it->dpi = value;
         }
-        for (Button &b : it->buttons) {
-            if (key == QStringLiteral("button:%1").arg(b.id) && choices(*it, b).contains(value)) {
-                b.to = quint16(value);
-                sendButton(it.key(), b.id, b.to);
-            }
-        }
         publish();
         return;
     }
@@ -477,18 +385,6 @@ QString LogitechReceiver::modelName(const Device &d)
     return QStringLiteral("%1").arg(d.model, 4, 16, QLatin1Char('0'));
 }
 
-// The buttons whose work this one can do: those in the groups it accepts, and its own.
-QVariantList LogitechReceiver::choices(const Device &d, const Button &b)
-{
-    QVariantList all;
-    if (!(b.flags & kCanRemap) || b.groups == 0)
-        return all;
-    for (const Button &o : d.buttons)
-        if (o.id == b.id || (o.group > 0 && o.group <= 8 && b.groups & (1 << (o.group - 1))))
-            all.append(int(o.id));
-    return all;
-}
-
 void LogitechReceiver::publish()
 {
     QVariantList list;
@@ -496,14 +392,6 @@ void LogitechReceiver::publish()
         if (!it->online)
             continue;
         const QString kind = kindName(it->kind);
-        QVariantList buttons;
-        if (it->buttonsRead) {
-            for (const Button &b : it->buttons) {
-                const QVariantList can = choices(*it, b);
-                if (can.size() > 1)
-                    buttons.append(QVariantMap{{QStringLiteral("id"), int(b.id)}, {QStringLiteral("to"), int(b.to)}, {QStringLiteral("choices"), can}});
-            }
-        }
         list.append(QVariantMap{{QStringLiteral("id"), QStringLiteral("bolt:%1:%2").arg(it->model, 4, 16, QLatin1Char('0')).arg(it.key())},
                                 {QStringLiteral("name"), it->name.isEmpty() ? QStringLiteral("Logitech ") + kind : it->name},
                                 {QStringLiteral("kind"), kind},
@@ -511,8 +399,7 @@ void LogitechReceiver::publish()
                                 {QStringLiteral("charging"), it->charging},
                                 {QStringLiteral("model"), modelName(*it)},
                                 {QStringLiteral("dpi"), it->dpi},
-                                {QStringLiteral("dpis"), it->dpis},
-                                {QStringLiteral("buttons"), buttons}});
+                                {QStringLiteral("dpis"), it->dpis}});
     }
     if (list == m_devices)
         return;

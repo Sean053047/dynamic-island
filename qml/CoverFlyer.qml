@@ -14,6 +14,8 @@ Item {
     z: 1000
     visible: false
     property real progress: 0
+    // In place over the pill's cover, until the island starts to grow.
+    property bool waiting: false
     property int frame: 0
     property rect from: Qt.rect(0, 0, 0, 0)
     property var target: null
@@ -39,8 +41,13 @@ Item {
         panel = panelItem
         progress = 0
         panelItem.coverHidden = true
+        waiting = true
         visible = true
-        flight.restart()
+    }
+    function go() {
+        waiting = false
+        if (visible)
+            flight.restart()
     }
     // Freezes where it landed and hands over to the panel's cover.
     function land() {
@@ -72,7 +79,7 @@ Item {
         onTriggered: {
             flyer.frame++
             // Lands once it has arrived and the island has stopped growing.
-            if (!flight.running && flyer.island.width === flyer.island.size.w && flyer.island.height === flyer.island.size.h)
+            if (!flyer.waiting && !flight.running && flyer.island.width === flyer.island.size.w && flyer.island.height === flyer.island.size.h)
                 flyer.land()
         }
     }

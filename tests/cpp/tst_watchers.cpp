@@ -215,22 +215,30 @@ private Q_SLOTS:
     void fullScreenWatcher()
     {
         FullScreenWatcher w;
-        w.setScreenName(QStringLiteral("eDP-1"));
         QSignalSpy switched(&w, &FullScreenWatcher::switched);
-        w.reportActivated(QStringLiteral("eDP-1"), true, QStringLiteral("steam_app_1"));
-        QVERIFY(w.active());
+        QSignalSpy full(&w, &FullScreenWatcher::fullScreensChanged);
+        w.reportActivated(QStringLiteral("eDP-1"), QStringLiteral("steam_app_1"), QStringLiteral("{a}"));
+        QCOMPARE(w.current(), QStringLiteral("eDP-1"));
         QCOMPARE(switched.count(), 1);
-        w.reportActivated(QString(), false, QString());
-        QVERIFY(w.active());
-        w.reportActivated(QStringLiteral("eDP-1"), false, QStringLiteral("dynamic-island"));
-        QVERIFY(w.active());
+        // No window, or the island itself, isn't another app.
+        w.reportActivated(QString(), QString(), QString());
+        w.reportActivated(QStringLiteral("HDMI-A-1"), QStringLiteral("dynamic-island"), QStringLiteral("{b}"));
+        QCOMPARE(w.lastWindow(), QStringLiteral("{a}"));
+        QCOMPARE(w.current(), QStringLiteral("eDP-1"));
         QCOMPARE(switched.count(), 1);
-        w.reportFullScreen(QStringLiteral("eDP-1"), false);
-        QVERIFY(!w.active());
+        w.reportFullScreens(QStringLiteral("HDMI-A-1,eDP-1"));
+        QCOMPARE(w.fullScreens(), QStringList({QStringLiteral("HDMI-A-1"), QStringLiteral("eDP-1")}));
+        // The same again, as the script repeats it, changes nothing.
+        w.reportFullScreens(QStringLiteral("HDMI-A-1,eDP-1"));
+        QCOMPARE(full.count(), 1);
+        w.reportFullScreens(QString());
+        QVERIFY(w.fullScreens().isEmpty());
+        // The window moved to another screen: not another window.
+        w.reportCurrent(QStringLiteral("HDMI-A-1"));
+        QCOMPARE(w.current(), QStringLiteral("HDMI-A-1"));
         QCOMPARE(switched.count(), 1);
-        w.reportActivated(QStringLiteral("HDMI-A-1"), true, QStringLiteral("mpv"));
-        QVERIFY(!w.active());
-        QCOMPARE(switched.count(), 2);
+        w.reportPrimary(QStringLiteral("HDMI-A-1"));
+        QCOMPARE(w.primary(), QStringLiteral("HDMI-A-1"));
     }
 
     void emptyInputRegionStaysSmall()
@@ -334,13 +342,19 @@ private Q_SLOTS:
 
     void blurRegionIsRounded()
     {
-        const QRegion r = InputRegion::roundedRegion(QRectF(10, 0, 200, 40), 20);
+        // A pill: all four corners are cut away.
+        const QRegion r = InputRegion::roundedRegion(QRectF(10, 0, 200, 40), 20, 20, 0);
         QVERIFY(r.contains(QPoint(110, 20)));
-        // The corners are cut away.
         QVERIFY(!r.contains(QPoint(11, 1)));
         QVERIFY(!r.contains(QPoint(208, 38)));
         QVERIFY(r.boundingRect().width() <= 201);
-        QVERIFY(InputRegion::roundedRegion(QRectF(0, 0, 0, 0), 10).isEmpty());
+        QVERIFY(InputRegion::roundedRegion(QRectF(0, 0, 0, 0), 10, 10, 0).isEmpty());
+        // A notch: full top corners, and its curves out to the screen edge.
+        const QRegion n = InputRegion::roundedRegion(QRectF(10, 0, 200, 40), 20, 0, 8);
+        QVERIFY(n.contains(QPoint(11, 1)));
+        QVERIFY(n.contains(QPoint(5, 0)));
+        QVERIFY(!n.contains(QPoint(5, 6)));
+        QVERIFY(!n.contains(QPoint(11, 38)));
     }
 
     void fullScreenWatcherWithoutServiceLoadsNothing()

@@ -41,12 +41,26 @@ TestCase {
         compare(L.mainDevice([], ""), null)
     }
 
+    function test_island_screens() {
+        compare(L.islandScreens(true, ["A", "B"], "B", false), ["A", "B"])
+        compare(L.islandScreens(false, ["A", "B"], "B", false), ["B"])
+        // The primary one isn't known yet, or isn't there.
+        compare(L.islandScreens(false, ["A", "B"], "", false), [])
+        compare(L.islandScreens(false, ["A", "B"], "", true), ["A"])
+        compare(L.islandScreens(false, [], "B", true), [])
+    }
+
+    function test_visibility() {
+        compare(L.visibility("autohide", true), "autohide")
+        // Before one was picked: what the old switch said.
+        compare(L.visibility("", true), "dodge")
+        compare(L.visibility("", false), "below")
+    }
+
     function test_device_settings() {
-        const mouse = L.deviceList([], {}, [{ id: "bolt:b02c:2", name: "M", kind: "mouse", battery: 5, charging: false, model: "b02c", dpi: 1000, dpis: [400, 500, 1000, 4000],
-                                              buttons: [{ id: 83, to: 86, choices: [80, 83, 86] }] }])[0]
+        const mouse = L.deviceList([], {}, [{ id: "bolt:b02c:2", name: "M", kind: "mouse", battery: 5, charging: false, model: "b02c", dpi: 1000, dpis: [400, 500, 1000, 4000] }])[0]
         const rows = L.deviceSettings(mouse)
-        compare(rows.map(r => r.key), ["dpi", "button:83"])
-        compare(rows[1].choices.map(c => c.label), ["Left click", "Back", "Forward"])
+        compare(rows.map(r => r.key), ["dpi"])
         compare(L.stepped(rows[0], 0.03), 500)
         const buds = { kind: "pods", settings: { noise: 1, adaptive: 50, talk: 2 } }
         compare(L.deviceSettings(buds).map(r => r.key), ["noise", "adaptive", "talk"])
@@ -54,7 +68,7 @@ TestCase {
         compare(L.stepped(L.deviceSettings(buds)[1], 0.52), 50)
         compare(L.deviceSettings(null), [])
         compare(L.savedMice("broken"), {})
-        compare(JSON.parse(L.saveMouse(L.saveMouse("", "b02c", "dpi", 800), "b02c", "button:83", 86)), { b02c: { dpi: 800, "button:83": 86 } })
+        compare(JSON.parse(L.saveMouse(L.saveMouse("", "b02c", "dpi", 800), "b02d", "dpi", 1600)), { b02c: { dpi: 800 }, b02d: { dpi: 1600 } })
     }
 
     function test_pods_lid() {
